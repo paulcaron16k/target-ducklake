@@ -73,8 +73,9 @@ __all__ = [
     "stream_settings",
 ]
 
-# DuckLake 1.5.2's partition transforms. target-iceberg also offers truncate and
-# void, which DuckLake rejects ("Unsupported partition function truncate").
+# DuckLake's partition transforms (1.5.2 and 2.0). target-iceberg also offers
+# truncate and void, which DuckLake rejects ("Unsupported partition function
+# truncate").
 _TIME_TRANSFORMS = ("year", "month", "day", "hour")
 TRANSFORMS = frozenset({"identity", *_TIME_TRANSFORMS, "bucket"})
 _ICEBERG_ONLY_TRANSFORMS = frozenset({"truncate", "void"})

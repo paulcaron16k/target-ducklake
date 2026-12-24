@@ -12,7 +12,7 @@ import json
 import re
 import subprocess
 import sys
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -88,7 +88,7 @@ class TestLines:
             {
                 "n": Decimal("1.50"),
                 "e": Decimal("1E+2"),
-                "utc": datetime(2024, 1, 1, 10, tzinfo=timezone.utc),
+                "utc": datetime(2024, 1, 1, 10, tzinfo=UTC),
                 "off": datetime(2024, 1, 1, 10, tzinfo=timezone(timedelta(hours=2))),
                 "naive": datetime(2024, 1, 1, 10),  # noqa: DTZ001 (naive)
                 "d": date(2024, 2, 3),

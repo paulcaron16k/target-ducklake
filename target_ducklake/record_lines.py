@@ -55,7 +55,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
@@ -203,14 +203,14 @@ def datetime_text(value: datetime) -> str:
     would overflow at the edges of the year range.
     """
     zone = value.tzinfo
-    if zone is timezone.utc:
+    if zone is UTC:
         return value.replace(tzinfo=None).isoformat(" ", "microseconds") + "Z"
     if zone is None or isinstance(zone, timezone):
         # isoformat writes a fixed offset as '+HH:MM', or '+HH:MM:SS'.
         return value.isoformat(" ", "microseconds")
     local = value
     try:
-        local = value.astimezone(timezone.utc).astimezone(zone)
+        local = value.astimezone(UTC).astimezone(zone)
     except OverflowError:
         local = value
     return _wall_clock_text(local) + _offset_text(local.utcoffset())

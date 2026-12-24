@@ -380,7 +380,7 @@ def merged_keys_query(
     # A composite key's values as one text, '(7, a)'.
     label = f"CAST({values} AS VARCHAR)"
     where = "" if live is None else f" WHERE {live}"
-    quoted = "text -> '''' || text || ''''"
+    quoted = "lambda text: '''' || text || ''''"
     return (
         f"SELECT list_sort(list(texts))[1:{sample}] FROM ("  # noqa: S608
         f"SELECT array_to_string(list_transform("

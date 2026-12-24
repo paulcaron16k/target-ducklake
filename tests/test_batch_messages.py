@@ -883,14 +883,32 @@ class TestParquetTypes:
     def test_nanosecond_timestamps(
         self, lake: Lake, tmp_path: Path, tz: str | None, expected: str
     ):
-        """Cut to microseconds; a timestamp without a time zone is UTC."""
+        """Cut to microseconds; a timestamp without a time zone is UTC.
+
+        Cut as a RECORD's text is, before 1970 too: DuckDB 1.5.2 cut toward
+        the epoch, making 23:59:59.999999999 before it 1970-01-01 00:00:00
+        (DUCKLKD-184).
+        """
         nanos = 1_704_067_200_123_456_789  # 2024-01-01T00:00:00.123456789Z
         table = pa.table(
-            {"id": [1, 2], "ts": pa.array([nanos, None], pa.timestamp("ns", tz=tz))}
+            {
+                "id": [1, 2, 3],
+                "ts": pa.array([nanos, None, -1], pa.timestamp("ns", tz=tz)),
+            }
         )
         url = _parquet(tmp_path / "a.parquet", table)
         _listen(lake, [_schema(), _batch([url], "parquet")])
-        assert _rows(lake, columns="ts::VARCHAR") == [(expected,), (None,)]
+        before_1970 = "1969-12-31 23:59:59.999999+00"
+        assert _rows(lake, columns="ts::VARCHAR") == [
+            (expected,),
+            (None,),
+            (before_1970,),
+        ]
+        lake.query("DROP TABLE lake.s.t")
+        text = "1969-12-31T23:59:59.999999999Z"
+        record = {"id": 3, "ts": text}
+        _listen(lake, [_schema(), *_records([record])])
+        assert _rows(lake, columns="ts::VARCHAR") == [(before_1970,)]
 
     def test_a_map_into_a_json_column(self, lake: Lake, tmp_path: Path):
         """As an object, an empty map as {}."""
@@ -1127,7 +1145,7 @@ class TestZonedParquetTimestamps:
     Parquet value, in its own zone (DUCKLKD-172).
     """
 
-    INSTANT = dt.datetime(2024, 1, 1, 12, tzinfo=dt.timezone.utc)
+    INSTANT = dt.datetime(2024, 1, 1, 12, tzinfo=dt.UTC)
     NAIVE: ClassVar[dict[str, str]] = {
         "type": "string",
         "format": "date-time",
@@ -1142,16 +1160,24 @@ class TestZonedParquetTimestamps:
     }
 
     def _parquet_load(
-        self, lake: Lake, tmp_path: Path, zone: str, **config: object
+        self,
+        lake: Lake,
+        tmp_path: Path,
+        zone: str,
+        *,
+        instant: int | None = None,
+        unit: str = "us",
+        **config: object,
     ) -> list[tuple]:
-        zoned = pa.timestamp("us", tz=zone)
+        zoned = pa.timestamp(unit, tz=zone)
+        at: object = self.INSTANT if instant is None else instant
         table = pa.table(
             {
                 "id": [1],
-                "t": pa.array([self.INSTANT], zoned),
-                "z": pa.array([self.INSTANT], zoned),
-                "o": pa.array([{"t": self.INSTANT}], pa.struct([("t", zoned)])),
-                "l": pa.array([[self.INSTANT]], pa.list_(zoned)),
+                "t": pa.array([at], zoned),
+                "z": pa.array([at], zoned),
+                "o": pa.array([{"t": at}], pa.struct([("t", zoned)])),
+                "l": pa.array([[at]], pa.list_(zoned)),
             }
         )
         url = _parquet(tmp_path / "a.parquet", table)
@@ -1190,13 +1216,36 @@ class TestZonedParquetTimestamps:
         convert: bool,
     ) -> None:
         """The wall time in its zone, or UTC's; the TIMESTAMPTZ column the instant."""
-        config = {"convert_tz_to_utc": convert}
+        config: dict[str, Any] = {"convert_tz_to_utc": convert}
         parquet = self._parquet_load(lake, tmp_path, zone, **config)
         lake.query("DROP TABLE lake.s.t")
         assert parquet == self._record_load(lake, text, **config)
         (naive, instant, *_) = parquet[0]
         assert naive.hour == (12 if convert else wall)
         assert instant == "2024-01-01 12:00:00+00"
+
+    @pytest.mark.parametrize("convert", [False, True], ids=["keep", "convert"])
+    def test_nanoseconds_are_cut_as_a_records_are(
+        self, lake: Lake, tmp_path: Path, *, convert: bool
+    ) -> None:
+        """A zoned nanosecond timestamp, top-level and nested, cut to microseconds.
+
+        DuckDB 2.0 reads it as a TIMESTAMPTZ_NS and rounds its cast; it is
+        cut, and keeps its zone's wall time, as the same text on a RECORD
+        (DUCKLKD-184).
+        """
+        nanos = 1_704_110_400_123_456_789  # 2024-01-01T12:00:00.123456789Z
+        config: dict[str, Any] = {"convert_tz_to_utc": convert}
+        parquet = self._parquet_load(
+            lake, tmp_path, "America/New_York", instant=nanos, unit="ns", **config
+        )
+        lake.query("DROP TABLE lake.s.t")
+        text = "2024-01-01T07:00:00.123456789-05:00"
+        assert parquet == self._record_load(lake, text, **config)
+        (naive, instant, nested, listed) = parquet[0]
+        assert naive.hour == (12 if convert else 7)
+        assert naive.microsecond == nested.microsecond == listed.microsecond == 123456
+        assert instant == "2024-01-01 12:00:00.123456+00"
 
     def test_a_jsonl_offset_with_convert_tz_to_utc(self, lake: Lake, tmp_path: Path):
         """A JSONL file's text is converted to UTC, as a record's is."""

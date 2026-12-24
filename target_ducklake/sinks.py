@@ -5,10 +5,11 @@ from __future__ import annotations
 import contextlib
 import copy
 import os
+import re
 import shutil
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -105,7 +106,6 @@ from target_ducklake.type_source import (
 )
 
 if TYPE_CHECKING:
-    import re
     from collections.abc import Callable, Iterator, Mapping
 
     from singer_sdk.helpers._batch import BaseBatchFileEncoding
@@ -295,6 +295,46 @@ def _declares_container(prop: dict) -> bool:
     types = prop.get("type") or []
     types = [types] if isinstance(types, str) else types
     return "object" in types or "array" in types
+
+
+def _unreadable_inlined(
+    catalog_type: str, table_types: dict[str, str]
+) -> tuple[list[str], str] | None:
+    """The columns DuckLake can't read back inlined from the catalog, and why.
+
+    On Postgres, a column with JSON as a list's element (``_holds_json_list``):
+    DuckLake 2.0 reads every other nested type back, on SQLite and Postgres.
+    A MySQL catalog wasn't probed on 2.0, so it keeps DuckLake 1.5.2's rule:
+    every STRUCT, list or MAP column. None when every column reads back.
+    """
+    if catalog_type == "postgres":
+        columns = [name for name, typ in table_types.items() if _holds_json_list(typ)]
+        reason = "lists of JSON from a Postgres catalog"
+    elif catalog_type == "mysql":
+        columns = [
+            name
+            for name, typ in table_types.items()
+            if is_nested_type(typ) or typ.upper().startswith("MAP")
+        ]
+        reason = "STRUCT, list or MAP columns from a MySQL catalog, unchecked on 2.0"
+    else:
+        return None
+    return (columns, reason) if columns else None
+
+
+# A quoted name in a DuckDB type, and JSON as a list's or array's element.
+_QUOTED_NAME = re.compile(r'"(?:[^"]|"")*"')
+_JSON_LIST = re.compile(r"\bJSON\s*\[", re.IGNORECASE)
+
+
+def _holds_json_list(column_type: str) -> bool:
+    """Whether a column's type has JSON as a list's element, anywhere in it.
+
+    In a STRUCT, a list or a MAP's key or value (DUCKLKD-110): DuckLake 2.0
+    can't read such inlined rows back from a Postgres catalog. Read from the
+    type's text, so a MAP counts too; quoted field names are left out.
+    """
+    return bool(_JSON_LIST.search(_QUOTED_NAME.sub("", column_type)))
 
 
 class ducklakeSink(SQLSink):
@@ -763,8 +803,10 @@ class ducklakeSink(SQLSink):
         singer-sdk's SQL targets and target-iceberg name columns; a name
         changed in a way that loses information is warned about. Truncated
         for a Postgres catalog, which caps identifiers at 63 characters
-        (NAMEDATALEN) and otherwise causes DuckLake binder errors; see
-        https://github.com/duckdb/ducklake/issues/619. The staging reads each
+        (NAMEDATALEN): DuckLake 1.5 failed on longer names in inlined data
+        (https://github.com/duckdb/ducklake/issues/619), and 2.0 doesn't
+        inline such a table; truncated, it can be, and existing tables keep
+        their names. The staging reads each
         column from its property's path (``_column_paths``).
 
         Raises:
@@ -1038,21 +1080,21 @@ class ducklakeSink(SQLSink):
     def _apply_inlining(self, table_types: dict[str, str]) -> None:
         """Give the table the configured ``data_inlining_row_limit``.
 
-        Kept at 0 for a table with a STRUCT or LIST column: DuckLake 1.5.2
-        fails to read back inlined rows holding a TIMESTAMP, TIMESTAMPTZ,
-        INTERVAL or UUID inside a STRUCT, or a JSON list (DUCKLKD-110). When
+        Kept at 0 for a table with a column DuckLake can't read back inlined
+        from its catalog (``_unreadable_inlined``, DUCKLKD-110). When
         inlining is turned off for a table, its inlined rows are flushed to
         Parquet first. The table's option is changed only when it differs.
         """
         wanted = self.inlining.row_limit
-        nested = [name for name, typ in table_types.items() if is_nested_type(typ)]
-        if wanted and nested:
+        unreadable = _unreadable_inlined(self.connector.catalog_type, table_types)
+        if wanted and unreadable:
+            columns, reason = unreadable
             self.logger.warning(
-                "Keeping data inlining off for table %s: its STRUCT or LIST "
-                "column(s) %s can't always be read back inlined by DuckLake "
-                "1.5.2 (DUCKLKD-110).",
+                "Keeping data inlining off for table %s: DuckLake can't read "
+                "back inlined %s, which column(s) %s hold (DUCKLKD-110).",
                 self.target_table,
-                nested,
+                reason,
+                columns,
             )
             wanted = 0
         current = self.connector.table_inlining_limit(
@@ -1910,7 +1952,7 @@ class ducklakeSink(SQLSink):
     def _next_temp_file(self) -> str:
         """The path of the next batch's staged Parquet file, its directory made."""
         os.makedirs(self.temp_file_dir, exist_ok=True)
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         file_name = (
             f"{_path_safe(self.stream_name)}_{timestamp}_{self.files_saved:05d}.parquet"
         )
@@ -2134,7 +2176,7 @@ class ducklakeSink(SQLSink):
             operation=operation,
         )
         ledger = self._write_ledger
-        started_at = datetime.now(timezone.utc)
+        started_at = datetime.now(UTC)
         yield commit
         if ledger is None:
             return
@@ -2146,7 +2188,7 @@ class ducklakeSink(SQLSink):
             rows=0 if staged_files is None else rows,
             load_method=self.applied_load_method,
             started_at=started_at,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(UTC),
         )
 
     def _flush_inlined_data(self) -> None:
