@@ -1127,7 +1127,7 @@ class TestZonedParquetTimestamps:
     Parquet value, in its own zone (DUCKLKD-172).
     """
 
-    INSTANT = dt.datetime(2024, 1, 1, 12, tzinfo=dt.timezone.utc)
+    INSTANT = dt.datetime(2024, 1, 1, 12, tzinfo=dt.UTC)
     NAIVE: ClassVar[dict[str, str]] = {
         "type": "string",
         "format": "date-time",

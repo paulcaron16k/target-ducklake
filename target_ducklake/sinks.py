@@ -8,7 +8,7 @@ import os
 import shutil
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -1923,7 +1923,7 @@ class ducklakeSink(SQLSink):
     def _next_temp_file(self) -> str:
         """The path of the next batch's staged Parquet file, its directory made."""
         os.makedirs(self.temp_file_dir, exist_ok=True)
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         file_name = (
             f"{_path_safe(self.stream_name)}_{timestamp}_{self.files_saved:05d}.parquet"
         )
@@ -2147,7 +2147,7 @@ class ducklakeSink(SQLSink):
             operation=operation,
         )
         ledger = self._write_ledger
-        started_at = datetime.now(timezone.utc)
+        started_at = datetime.now(UTC)
         yield commit
         if ledger is None:
             return
@@ -2159,7 +2159,7 @@ class ducklakeSink(SQLSink):
             rows=0 if staged_files is None else rows,
             load_method=self.applied_load_method,
             started_at=started_at,
-            completed_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(UTC),
         )
 
     def _flush_inlined_data(self) -> None:

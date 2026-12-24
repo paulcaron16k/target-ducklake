@@ -21,7 +21,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -483,8 +483,8 @@ class TestDateTimesWithoutAnOffsetAreUTC:
         (deleted_at,) = loaded.lake(f"soft-delete-{date_time_type}").query(
             "SELECT _sdc_deleted_at::VARCHAR FROM lake.s.orders WHERE id = 1"
         )[0]
-        utc = datetime.fromisoformat(deleted_at).replace(tzinfo=timezone.utc)
-        assert abs(datetime.now(timezone.utc) - utc) < timedelta(minutes=10)
+        utc = datetime.fromisoformat(deleted_at).replace(tzinfo=UTC)
+        assert abs(datetime.now(UTC) - utc) < timedelta(minutes=10)
 
 
 class TestDatesAndInstantsAcrossTypes:

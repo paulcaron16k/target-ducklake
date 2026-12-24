@@ -6,7 +6,7 @@ import io
 import json
 import logging
 import warnings
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import Mock
@@ -380,7 +380,7 @@ class TestNestedStagingRules:
 
     def test_datetimes_in_text_leaves_are_rendered_as_text(self):
         """A datetime is written as text holding its instant (``record_lines``)."""
-        aware = datetime(2024, 1, 1, 10, tzinfo=timezone.utc)
+        aware = datetime(2024, 1, 1, 10, tzinfo=UTC)
         assert _stage("STRUCT(at TIMESTAMPTZ)", [{"at": aware}]) == [
             {"at": "2024-01-01 10:00:00.000000Z"}
         ]
