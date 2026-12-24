@@ -106,7 +106,6 @@ from target_ducklake.type_source import (
 )
 
 if TYPE_CHECKING:
-    import re
     from collections.abc import Callable, Iterator, Mapping
 
     from singer_sdk.helpers._batch import BaseBatchFileEncoding
