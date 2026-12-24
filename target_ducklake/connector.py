@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import time
@@ -90,7 +89,7 @@ _INT_TYPE_RANK = {
 # internal snapshot query hits a dropped Postgres connection.
 _TRANSIENT_ERROR_PATTERNS = (
     "SSL connection has been closed unexpectedly",
-    "Failed to get data file list from DuckLake"
+    "Failed to get data file list from DuckLake",
 )
 
 
@@ -389,6 +388,36 @@ class JSONSchemaToDuckLake(JSONSchemaToSQL):
         return DECIMAL(*number_precision_and_scale(jsonschema))
 
 
+def _scope_entry_names(entry: str) -> tuple[str, ...]:
+    """The case-folded names in an ``options()`` scope entry: schema, then table.
+
+    DuckLake 2.0 writes a name that needs quoting in double quotes, a
+    quote in it doubled (``"a.b".t``); 1.5 wrote every name bare
+    (``a "b".t``). Dots inside double quotes belong to the name; a part
+    written in quotes is unquoted.
+    """
+    parts: list[str] = []
+    current: list[str] = []
+    in_quotes = False
+    for char in entry:
+        if char == '"':
+            in_quotes = not in_quotes
+        if char == "." and not in_quotes:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current))
+    return tuple(
+        fold_case(
+            part[1:-1].replace('""', '"')
+            if len(part) > 1 and part.startswith('"') and part.endswith('"')
+            else part
+        )
+        for part in parts
+    )
+
+
 class DuckLakeConnector(SQLConnector):
     """Handles DuckLake database connections and setup."""
 
@@ -414,9 +443,6 @@ class DuckLakeConnector(SQLConnector):
         self.region = config.get("region")
 
         self._connection: duckdb.DuckDBPyConnection | None = None
-        # Set when execute() detached a locked SQLite catalog (DUCKLKD-82);
-        # the next query attaches it again first.
-        self._catalog_detached = False
         self.catalog_name = "ducklake_catalog"
         # Set by tag_commits: the run whose data commits are tagged.
         self.run_id: str | None = None
@@ -500,19 +526,19 @@ class DuckLakeConnector(SQLConnector):
             # data_inlining_row_limit (DUCKLKD-39).
             return (
                 "ATTACH 'ducklake:metadata.ducklake' AS "
-                f"{self.catalog_name} (DATA_INLINING_ROW_LIMIT 0);"
+                f"{self.catalog_name} (DATA_INLINING_ROW_LIMIT 0, "
+                f"METADATA_CATALOG {quote_literal(self._metadata_catalog)});"
             )
 
         attach_params = {
             "DATA_PATH": quote_literal(self.data_path),
             "DATA_INLINING_ROW_LIMIT": 0,
+            "METADATA_CATALOG": quote_literal(self._metadata_catalog),
         }
         if self.meta_schema:
             attach_params["META_SCHEMA"] = quote_literal(self.meta_schema)
 
-        params_str = ", ".join(
-            f"{key} {value}" for key, value in attach_params.items()
-        )
+        params_str = ", ".join(f"{key} {value}" for key, value in attach_params.items())
         location = quote_literal(f"ducklake:{self.catalog_type}:{self.catalog_url}")
         return f"ATTACH {location} AS {self.catalog_name} ({params_str});"
 
@@ -580,10 +606,8 @@ class DuckLakeConnector(SQLConnector):
         Retries, with exponential backoff, on ``duckdb.IOException`` (catalog
         connectivity, S3/GCS errors), on a ``duckdb.Error`` that names a
         dropped connection (``is_transient_error``), and on a SQLite catalog
-        that another process holds locked (``_locks_sqlite_catalog``). A
-        locked SQLite catalog is detached at once and attached again before
-        the next attempt (DUCKLKD-82). All other exceptions are raised
-        immediately.
+        that another process holds locked (``_locks_sqlite_catalog``). All
+        other exceptions are raised immediately.
 
         A data commit's script (``_commit``) passes its ``commit_id``: after
         a failed attempt, the next one first looks for a snapshot with it,
@@ -603,16 +627,9 @@ class DuckLakeConnector(SQLConnector):
             DuckLakeConnectorError: If query execution fails after all retries
         """
         for attempt in range(1, max_retries + 1):
-            # What failed, for the error: the query, or the re-ATTACH before it.
+            # What failed, for the error: the query, or the commit lookup.
             step = f"Query {query}"
             try:
-                if self._catalog_detached:
-                    step = (
-                        f"Re-attaching the SQLite catalog {self.catalog_url} "
-                        f"before query {query}"
-                    )
-                    self._attach_catalog()
-                    step = f"Query {query}"
                 if commit_id is not None and attempt > 1:
                     step = f"Looking for commit {commit_id} before query {query}"
                     if self._committed(commit_id):
@@ -630,8 +647,6 @@ class DuckLakeConnector(SQLConnector):
                     msg = f"{step} failed with error: {e}"
                     raise DuckLakeConnectorError(msg) from e
                 locked = reason == _LOCKED_SQLITE_CATALOG
-                if locked:
-                    self._detach_catalog(e)
                 sleep_time = 2**attempt
                 # Logged on the last attempt too, as it always was.
                 logger.warning(
@@ -670,13 +685,11 @@ class DuckLakeConnector(SQLConnector):
         """Whether ``error`` is a SQLite catalog's ``database is locked``.
 
         SQLite allows one writer, and gives up waiting for a lock after
-        DuckDB's busy timeout (5 s). When the failed statement is the COMMIT
-        of the catalog's transaction, SQLite leaves that transaction open,
-        and DuckDB's sqlite extension keeps its connection without rolling
-        it back: the attachment then holds the catalog's write lock, and
-        every later statement fails with ``database is locked`` too, however
-        long it waits. Only detaching the catalog closes that connection
-        (DUCKLKD-82). Other catalog types never wedge this way.
+        DuckDB's busy timeout (5 s); DuckLake doesn't retry a COMMIT that
+        failed so. DuckDB 1.5's sqlite extension then kept the failed
+        COMMIT's transaction open, holding the lock, until the catalog was
+        detached (DUCKLKD-82); DuckDB 2.0 rolls it back, so a retry after the
+        backoff finds the catalog as it was before the query.
         """
         return self.catalog_type == "sqlite" and _SQLITE_LOCKED in str(error)
 
@@ -686,7 +699,7 @@ class DuckLakeConnector(SQLConnector):
         """Run the query on a new cursor.
 
         A cursor whose query fails is closed, which ends its failed
-        transaction, so the catalog can be detached.
+        transaction.
         """
         cursor = self.connection.cursor()
         try:
@@ -694,53 +707,6 @@ class DuckLakeConnector(SQLConnector):
         except duckdb.Error:
             cursor.close()
             raise
-
-    def _attach_catalog(self) -> None:
-        """Attach the catalog that ``_detach_catalog`` detached."""
-        self._run_statement(self._build_attach_statement())
-        self._catalog_detached = False
-        logger.info("Attached the SQLite catalog %s again", self.catalog_url)
-
-    def _detach_catalog(self, locked: duckdb.Error) -> None:
-        """Detach the catalog after ``database is locked``; the next query attaches it.
-
-        Detaching closes the attachment's SQLite connections, so SQLite rolls
-        back the transaction a busy COMMIT left open, releasing the lock it
-        holds: no other process can read or write the catalog until then.
-        The rollback undoes the whole failed transaction, and DuckLake has
-        already deleted the data files it wrote, so a retry applies the
-        query once.
-
-        Args:
-            locked: The ``database is locked`` error, for the error raised
-                when the catalog can't be detached.
-
-        Raises:
-            DuckLakeConnectorError: If the catalog can't be detached; it stays
-                attached, and still locked.
-        """
-        logger.warning(
-            "The SQLite catalog %s is locked; detaching it to release the "
-            "lock its attachment may hold",
-            self.catalog_url,
-        )
-        try:
-            self._run_statement(f"DETACH DATABASE IF EXISTS {self.catalog_name}")
-        except duckdb.Error as error:
-            msg = (
-                f"The SQLite catalog {self.catalog_url} is locked ({locked}), "
-                f"and detaching it to release the lock failed: {error}"
-            )
-            raise DuckLakeConnectorError(msg) from error
-        self._catalog_detached = True
-
-    def _run_statement(self, statement: str) -> None:
-        """Run a statement that returns nothing on a cursor of its own."""
-        cursor = self.connection.cursor()
-        try:
-            cursor.execute(statement)
-        finally:
-            cursor.close()
 
     def table_ref(self, target_schema_name: str, table_name: str) -> str:
         """The table's qualified name in SQL, its schema and name quoted.
@@ -775,7 +741,9 @@ class DuckLakeConnector(SQLConnector):
                 f"Schema {target_schema_name} already exists in catalog {self.catalog_name}. Skipping creation."
             )
             return
-        logger.info(f"Schema {target_schema_name} does not exist in catalog {self.catalog_name}. Creating schema.")
+        logger.info(
+            f"Schema {target_schema_name} does not exist in catalog {self.catalog_name}. Creating schema."
+        )
         create_schema_query = (
             "CREATE SCHEMA IF NOT EXISTS "
             f"{self.catalog_name}.{quote_identifier(target_schema_name)};"
@@ -1071,7 +1039,7 @@ class DuckLakeConnector(SQLConnector):
         )
         self.execute(create_table_query)
 
-    def prepare_table( # type: ignore[override]
+    def prepare_table(  # type: ignore[override]
         self,
         target_schema_name: str,
         table_name: str,
@@ -1091,7 +1059,9 @@ class DuckLakeConnector(SQLConnector):
                 target_schema_name, table_name
             )
         if not existing_column_types:
-            logger.info(f"Table {table_name} does not exist in schema {target_schema_name}. Creating empty table.")
+            logger.info(
+                f"Table {table_name} does not exist in schema {target_schema_name}. Creating empty table."
+            )
             self._create_empty_table(target_schema_name, table_name, columns)
         else:
             logger.info(
@@ -1112,7 +1082,9 @@ class DuckLakeConnector(SQLConnector):
                 logger.info(f"Adding new columns to table {table_name}: {new_columns}")
                 self._add_columns(target_schema_name, table_name, new_columns)
             else:
-                logger.info(f"Columns match for table {table_name}. No new columns to add.")
+                logger.info(
+                    f"Columns match for table {table_name}. No new columns to add."
+                )
             self._add_nested_fields(target_schema_name, table_name, nested_additions)
             # widen any existing column whose desired type is wider (uses pre-add snapshot)
             self._reconcile_column_types(
@@ -1125,13 +1097,24 @@ class DuckLakeConnector(SQLConnector):
 
         return self.get_table_column_types(target_schema_name, table_name)
 
+    @property
+    def _metadata_catalog(self) -> str:
+        """The name the ATTACH gives the database holding DuckLake's metadata.
+
+        Named explicitly, as DuckLake 1.5 named it by default: DuckLake 2.0
+        attaches its default ``__ducklake_metadata_<catalog>`` hidden, so
+        ``duckdb_tables()`` doesn't list it and ``_metadata_schema`` can't
+        find the metadata schema. A named metadata catalog stays visible.
+        """
+        return f"__ducklake_metadata_{self.catalog_name}"
+
     def _metadata_schema(self) -> str:
         """The quoted schema holding DuckLake's metadata tables.
 
         Looked up rather than assumed, since it depends on the catalog type
         and META_SCHEMA.
         """
-        metadata = f"__ducklake_metadata_{self.catalog_name}"
+        metadata = self._metadata_catalog
         found = self.execute(
             "SELECT schema_name FROM duckdb_tables() "  # noqa: S608 (identifiers only)
             f"WHERE database_name = {quote_literal(metadata)} "
@@ -1170,12 +1153,12 @@ class DuckLakeConnector(SQLConnector):
         ).fetchall()
         # The entries name the schema and table as the catalog spells them.
         by_scope = {
-            (str(scope).upper(), scope_entry and fold_case(scope_entry)): value
+            (str(scope).upper(), scope_entry and _scope_entry_names(scope_entry)): value
             for scope, scope_entry, value in rows
         }
         for key in (
-            ("TABLE", fold_case(f"{target_schema_name}.{table_name}")),
-            ("SCHEMA", fold_case(target_schema_name)),
+            ("TABLE", (fold_case(target_schema_name), fold_case(table_name))),
+            ("SCHEMA", (fold_case(target_schema_name),)),
             ("GLOBAL", None),
         ):
             if key in by_scope:
@@ -1199,8 +1182,11 @@ class DuckLakeConnector(SQLConnector):
         """How many of the table's current rows are inlined in the catalog.
 
         Each schema version of the table has its own inlined-data table in
-        DuckLake's metadata; a row is current while its ``end_snapshot`` is
-        NULL.
+        DuckLake's metadata; a row is current while its end snapshot is
+        NULL. Catalog spec 1.1 names that column ``_ducklake_end_snapshot``
+        (so a user column may be called ``end_snapshot``); a 1.0 catalog,
+        which DuckLake 2.0 still writes without migrating it, names it
+        ``end_snapshot``.
         """
         stored = self.stored_table_name(target_schema_name, table_name)
         if stored is None:
@@ -1215,13 +1201,35 @@ class DuckLakeConnector(SQLConnector):
             "AND sc.end_snapshot IS NULL "
             f"WHERE {self._matches_table_sql(stored)}"
         ).fetchall()
-        return sum(
-            self.execute(
-                f"SELECT count(*) FROM {m}.{quote_identifier(name)} "  # noqa: S608
-                "WHERE end_snapshot IS NULL"
+        total = 0
+        for (name,) in names:
+            table = f"{m}.{quote_identifier(name)}"
+            end = self._inlined_end_snapshot_column(table)
+            total += self.execute(
+                f"SELECT count(*) FROM {table} "  # noqa: S608 (identifiers only)
+                f"WHERE {quote_identifier(end)} IS NULL"
             ).fetchone()[0]
-            for (name,) in names
-        )
+        return total
+
+    def _inlined_end_snapshot_column(self, table: str) -> str:
+        """The end-snapshot column of an inlined-data table, by spec version.
+
+        ``_ducklake_end_snapshot`` from catalog spec 1.1, ``end_snapshot``
+        before it. The prefixed name wins: in a 1.1 catalog an unprefixed
+        ``end_snapshot`` is a user column. ``table`` is the quoted metadata
+        table; its columns are read from the table itself, since a Postgres
+        catalog's ``duckdb_columns()`` may not list an inlined-data table
+        created after the ATTACH.
+        """
+        columns = {
+            column[0]
+            for column in self.execute(
+                f"SELECT * FROM {table} LIMIT 0"  # noqa: S608 (identifiers only)
+            ).description
+        }
+        if "_ducklake_end_snapshot" in columns:
+            return "_ducklake_end_snapshot"
+        return "end_snapshot"
 
     def flush_inlined_data(
         self,
@@ -1829,7 +1837,6 @@ class DuckLakeConnector(SQLConnector):
             logger.info("Closing DuckDB connection")
             self._connection.close()
             self._connection = None
-            self._catalog_detached = False
 
     def __enter__(self) -> DuckLakeConnector:
         """Context manager entry."""

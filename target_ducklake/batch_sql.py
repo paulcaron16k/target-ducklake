@@ -95,6 +95,14 @@ _UUID = DuckDBScalar("UUID")
 # A Parquet timestamp in an Arrow time zone other than UTC (``zoned_timestamp``),
 # which DuckDB reads as a TIMESTAMPTZ, its zone lost.
 _ZONED = "ZONED_TIMESTAMP "
+# The same, for a nanosecond timestamp: DuckDB 2.0 reads it as TIMESTAMPTZ_NS.
+_ZONED_NS = "ZONED_TIMESTAMP_NS "
+# Nanosecond timestamps, as DuckDB reads Parquet's, and the microsecond type
+# each is cut to (``_cut_nanoseconds``).
+_MICROSECOND_TYPES = {
+    "TIMESTAMP_NS": "TIMESTAMP",
+    "TIMESTAMPTZ_NS": "TIMESTAMP WITH TIME ZONE",
+}
 _TIMESTAMPTZ = DuckDBScalar("TIMESTAMP WITH TIME ZONE")
 _TIMESTAMP = DuckDBScalar("TIMESTAMP")
 _FIXED_OFFSET = re.compile(r"([+-])([0-9]{2}):?([0-9]{2})")
@@ -148,8 +156,6 @@ _JSON_NUMBERS = "'BIGINT', 'UBIGINT', 'DOUBLE'"
 _DATE_LENGTH = 8
 # The significant digits a double holds exactly.
 _DOUBLE_DIGITS = 15
-# The widest DECIMAL DuckDB casts text to quickly (see ``_try_cast``).
-_NARROW_DECIMAL = 18
 # How much of a refused value a message shows.
 _SHOWN = 40
 
@@ -512,15 +518,35 @@ def _convert(
     return _to_scalar(expr, source, target.name, at, found)
 
 
-def zoned_timestamp(zone: str) -> DuckDBScalar:
+def zoned_timestamp(zone: str, *, nanoseconds: bool = False) -> DuckDBScalar:
     """The source type of a Parquet timestamp in ``zone``, its Arrow time zone.
 
-    DuckDB reads it as a TIMESTAMPTZ, the instant, and drops the zone. Into
-    a TIMESTAMP column, a record's date-time with an offset stores its own
-    wall time (DuckDB's cast drops the offset), so a Parquet value stores
-    its wall time in its zone, not in UTC (DUCKLKD-172).
+    DuckDB reads it as a TIMESTAMPTZ (a TIMESTAMPTZ_NS for ``nanoseconds``),
+    the instant, and drops the zone. Into a TIMESTAMP column, a record's
+    date-time with an offset stores its own wall time (DuckDB's cast drops
+    the offset), so a Parquet value stores its wall time in its zone, not in
+    UTC (DUCKLKD-172).
     """
-    return DuckDBScalar(_ZONED + zone)
+    return DuckDBScalar((_ZONED_NS if nanoseconds else _ZONED) + zone)
+
+
+def _cut_nanoseconds(expr: str, source: DuckDBTypeTree) -> tuple[str, DuckDBTypeTree]:
+    """A nanosecond timestamp cut to microseconds, as a record's text is cut.
+
+    DuckDB 1.5 cut a TIMESTAMP_NS cast to microseconds, and read a zoned
+    one as a TIMESTAMPTZ; DuckDB 2.0 rounds the cast, and reads a zoned one
+    as a TIMESTAMPTZ_NS. A date-time's text with more than 6 fraction digits
+    is still cut, so the value goes through its text (DUCKLKD-184).
+    """
+    if not isinstance(source, DuckDBScalar):
+        return expr, source
+    if source.name.startswith(_ZONED_NS):
+        cut = f"CAST(CAST({expr} AS VARCHAR) AS TIMESTAMPTZ)"
+        return cut, zoned_timestamp(source.name.removeprefix(_ZONED_NS))
+    micro = _MICROSECOND_TYPES.get(source.name.upper())
+    if micro is None:
+        return expr, source
+    return f"CAST(CAST({expr} AS VARCHAR) AS {micro})", DuckDBScalar(micro)
 
 
 def _from_zone(
@@ -556,6 +582,7 @@ def _to_scalar(
 ) -> str:
     """SQL converting a value of type ``source`` to a scalar column's staging type."""
     target = DuckDBScalar(column_type)
+    expr, source = _cut_nanoseconds(expr, source)
     expr, source = _from_zone(expr, source, column_type, at)
     if source == UUID_BYTES:
         expr, source = f"CAST(hex({expr}) AS UUID)", _UUID
@@ -605,7 +632,7 @@ def _from_json(
     staged = staging_sql_type(column_type)
     if _rounds(column_type) and not at.context.record_lines:
         rounded = _rounding(
-            text, VARCHAR, column_type, _try_cast(text, VARCHAR, column_type)
+            text, VARCHAR, column_type, f"TRY_CAST({text} AS {column_type})"
         )
         found.append(
             Finding(
@@ -1096,7 +1123,7 @@ def _to_typed(  # noqa: PLR0913 (the value, then where and how)
         return _checked(decoded, expr, "base64 text", at)
     if _rounds(column_type) and _is_float(source):
         expr, source = f"CAST({expr} AS VARCHAR)", VARCHAR
-    cast = _try_cast(expr, source, column_type)
+    cast = f"TRY_CAST({expr} AS {column_type})"
     value = _checked(cast, expr, column_type, at)
     if (changed := _rounding(expr, source, column_type, cast)) is not None:
         found.append(
@@ -1113,29 +1140,6 @@ def _to_typed(  # noqa: PLR0913 (the value, then where and how)
         if staged == render_type(parse_type(column_type))
         else f"CAST({value} AS {staged})"
     )
-
-
-def _try_cast(expr: str, source: DuckDBTypeTree, column_type: str) -> str:
-    """``TRY_CAST`` to the column's type; for text and a wide DECIMAL, a fast one.
-
-    DuckDB 1.5.2 casts text to a DECIMAL of more than 18 digits about a
-    thousand times slower than to one of 18 or fewer (about 40 µs a value
-    for DECIMAL(38, 9), a JSON number's default column), so text is cast to
-    DECIMAL(18, s) first, rounding alike, and to the column's own type only
-    when it doesn't fit.
-    """
-    staged = staging_type(column_type)
-    if (
-        _is_text(source)
-        and pa.types.is_decimal(staged)
-        and staged.precision > _NARROW_DECIMAL
-        and staged.scale <= _NARROW_DECIMAL
-    ):
-        narrow = f"DECIMAL({_NARROW_DECIMAL}, {staged.scale})"
-        return (
-            f"coalesce(TRY_CAST({expr} AS {narrow}), TRY_CAST({expr} AS {column_type}))"
-        )
-    return f"TRY_CAST({expr} AS {column_type})"
 
 
 def _rounding(

@@ -3060,7 +3060,9 @@ class TestValueTypeChecking:
         """A rounded value is the one DuckDB's cast of the decimal would store."""
         staged = _staged_table([{"n": Decimal(v)} for v in values], [("n", sql_type)])
         cast = [
-            duckdb.sql(f"SELECT CAST({v}::DECIMAL(38, 9) AS {sql_type})").fetchone()[0]
+            duckdb.execute(
+                f"SELECT CAST({v}::DECIMAL(38, 9) AS {sql_type})"
+            ).fetchone()[0]
             for v in values
         ]
         assert staged.column("n").to_pylist() == cast
@@ -5501,7 +5503,8 @@ class TestTableLayout:
         con = duckdb.connect()
         con.execute(
             f"ATTACH 'ducklake:sqlite:{tmp_path / 'catalog.sqlite'}' "
-            f"AS ducklake_catalog (DATA_PATH '{tmp_path / 'data'}/')"
+            f"AS ducklake_catalog (DATA_PATH '{tmp_path / 'data'}/', "
+            "METADATA_CATALOG '__ducklake_metadata_ducklake_catalog')"
         )
         return con
 

@@ -1,4 +1,4 @@
-"""Data inlining (DUCKLKD-39) and its nested-column workaround (DUCKLKD-110)."""
+"""Data inlining (DUCKLKD-39) and its JSON-list workaround (DUCKLKD-110)."""
 
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.ducklake_options
 
+# A property DuckDB types JSON[]: an array of objects without properties.
+JSON_LIST = {"type": "array", "items": {"type": "object"}}
 LIST_FILES = "SELECT data_file FROM ducklake_list_files('lake', 't', schema => 's')"
 
 
@@ -128,7 +130,7 @@ class TestInliningSettings:
         connector = DuckLakeConnector(
             {"catalog_url": "x", "data_path": "/x", "catalog_type": "duckdb"}
         )
-        assert "(DATA_INLINING_ROW_LIMIT 0)" in connector._build_attach_statement()
+        assert "(DATA_INLINING_ROW_LIMIT 0, " in connector._build_attach_statement()
 
 
 class TestInliningThroughListen:
@@ -197,28 +199,45 @@ class TestInliningThroughListen:
         ],
         ids=["struct", "list"],
     )
-    def test_kept_off_for_a_table_with_nested_columns(self, lake: Lake, prop: dict):
-        """DUCKLKD-110: the rows go to a file, and read back."""
-        props = {"o": prop}
-        _run(lake, 3, props, data_inlining_row_limit=10)
-        assert len(lake.query(LIST_FILES)) == 1
-        assert _table_option(lake) in ([], [("0",)])
+    def test_a_table_with_nested_columns_is_inlined(self, lake: Lake, prop: dict):
+        """DuckLake 2.0 reads them back inlined (DUCKLKD-110, DUCKLKD-184)."""
+        _run(lake, 3, {"o": prop}, data_inlining_row_limit=10)
+        assert lake.query(LIST_FILES) == []
+        assert _inlined(lake) == 3
         assert lake.query("SELECT count(*) FROM lake.s.t") == [(3,)]
 
-    def test_a_nested_column_added_later_turns_inlining_off(self, lake: Lake):
+    def test_a_json_list_keeps_it_off_on_postgres(self, lake: Lake):
+        """DuckLake can't read inlined lists of JSON back from Postgres."""
+        _run(lake, 3, {"o": JSON_LIST}, data_inlining_row_limit=10)
+        assert lake.query(
+            "SELECT data_type FROM duckdb_columns() WHERE "
+            "table_name = 't' AND column_name = 'o'"
+        ) == [("JSON[]",)]
+        files, inlined = (1, 0) if lake.kind == "postgres" else (0, 3)
+        assert len(lake.query(LIST_FILES)) == files
+        assert _inlined(lake) == inlined
+        assert lake.query("SELECT count(*) FROM lake.s.t") == [(3,)]
+
+    def test_a_json_list_added_later_turns_inlining_off_on_postgres(self, lake: Lake):
         """The rows inlined before are flushed, then inlining stays off."""
         _run(lake, 3, data_inlining_row_limit=10)
-        props = {"o": {"type": "object", "properties": {"n": {"type": "integer"}}}}
-        _run(lake, 2, props, data_inlining_row_limit=10)
-        assert _table_option(lake) == [("0",)]
-        assert len(lake.query(LIST_FILES)) == 2
+        _run(lake, 2, {"o": JSON_LIST}, data_inlining_row_limit=10)
+        if lake.kind == "postgres":
+            assert _table_option(lake) == [("0",)]
+            assert len(lake.query(LIST_FILES)) == 2
+            assert _inlined(lake) == 0
+        else:
+            assert lake.query(LIST_FILES) == []
+            assert _inlined(lake) == 3
         assert lake.query("SELECT count(*), count(o) FROM lake.s.t") == [(3, 0)]
 
 
-# DuckLake 1.5.2 fails to read these back inlined (probed 2026-11-03). When a
-# DuckDB/DuckLake upgrade fixes them, this test fails: narrow or drop the
-# workaround in ducklakeSink._apply_inlining (DUCKLKD-110).
-UNREADABLE_INLINED = {
+# On DuckDB 2.0, Postgres catalogs still fail to read back an inlined list of
+# JSON (probed 2026-12-22); every other nested type DuckLake 1.5.2 failed on
+# reads back, on both catalogs. When a DuckDB/DuckLake upgrade fixes the
+# Postgres case, its test fails: drop the rest of the workaround in
+# ducklakeSink._apply_inlining (DUCKLKD-110).
+READ_BACK_INLINED = {
     "struct-timestamptz": (
         "STRUCT(a TIMESTAMPTZ)",
         "{'a': '2024-01-01 12:00:00+00'::TIMESTAMPTZ}",
@@ -230,19 +249,20 @@ UNREADABLE_INLINED = {
     "struct-interval": ("STRUCT(a INTERVAL)", "{'a': INTERVAL 1 DAY}"),
     "struct-uuid": ("STRUCT(a UUID)", "{'a': gen_random_uuid()}"),
     "json-list": ("JSON[]", "['{\"a\": 1}'::JSON]"),
+    "struct-json-list": ("STRUCT(a JSON[])", "{'a': ['{\"a\": 1}'::JSON]}"),
 }
+# The cases a catalog still can't read back inlined.
+UNREADABLE_ON = {"postgres": {"json-list", "struct-json-list"}, "sqlite": set()}
 
 
-# How each catalog reports the failure: SQLite as a conversion error,
-# Postgres as an internal error that invalidates the database.
-UNREADABLE_ERROR = (
-    r"Failed to read inlined data|Attempted to access index 0 within vector of size 0"
-)
+# How DuckLake reports the failure.
+UNREADABLE_ERROR = r"Failed to read inlined data"
 
 
-# Run in a child process: on Postgres the failure invalidates the DuckDB
-# database, which then keeps its pooled Postgres connection (and its open
-# transaction) until the process ends, blocking the fixture's DROP SCHEMA.
+# Run in a child process: on DuckDB 1.5 the failure invalidated the DuckDB
+# database on Postgres, which then kept its pooled Postgres connection (and
+# its open transaction) until the process ended, blocking the fixture's DROP
+# SCHEMA.
 _READ_BACK = """
 import sys, duckdb
 attach, column_type, value = sys.argv[1:4]
@@ -259,10 +279,10 @@ else:
 """
 
 
-@pytest.mark.parametrize("case", list(UNREADABLE_INLINED))
-def test_ducklake_still_cant_read_these_inlined(lake: Lake, case: str):
-    """Pins the upstream bug the nested-column workaround exists for."""
-    column_type, value = UNREADABLE_INLINED[case]
+@pytest.mark.parametrize("case", list(READ_BACK_INLINED))
+def test_which_nested_types_ducklake_reads_back_inlined(lake: Lake, case: str):
+    """Pins the upstream bug the JSON-list workaround exists for, and its fix."""
+    column_type, value = READ_BACK_INLINED[case]
     attach = lake.attach_sql().replace(
         "DATA_INLINING_ROW_LIMIT 0", "DATA_INLINING_ROW_LIMIT 10"
     )
@@ -273,7 +293,10 @@ def test_ducklake_still_cant_read_these_inlined(lake: Lake, case: str):
         timeout=120,
         check=True,
     )
-    assert re.search(UNREADABLE_ERROR, result.stdout), result.stdout
+    if case in UNREADABLE_ON[lake.kind]:
+        assert re.search(UNREADABLE_ERROR, result.stdout), result.stdout
+    else:
+        assert result.stdout.strip() == "read back", result.stdout
 
 
 class TestInliningReview:
@@ -290,8 +313,7 @@ class TestInliningReview:
         con.execute(lake.attach_sql())
         con.execute(f"CALL lake.set_option('data_inlining_row_limit', 50{where})")
         con.close()
-        nested = {"o": {"type": "object", "properties": {"n": {"type": "integer"}}}}
-        _run(lake, 2, nested, data_inlining_row_limit=10)
+        _run(lake, 2, data_inlining_row_limit=0)
         assert _table_option(lake) == [("0",)]
         assert _inlined(lake) == 0
         _run(lake, 3)  # default config: inlining off, whatever the schema says
@@ -330,9 +352,7 @@ class TestInliningReview:
         flush = DuckLakeConnector.flush_inlined_data
         set_limit = DuckLakeConnector.set_table_inlining_limit
 
-        def recording_flush(
-            self: DuckLakeConnector, *args: str, **kwargs: Any
-        ) -> None:
+        def recording_flush(self: DuckLakeConnector, *args: str, **kwargs: Any) -> None:
             calls.append("flush")
             flush(self, *args, **kwargs)
 

@@ -297,6 +297,14 @@ def _declares_container(prop: dict) -> bool:
     return "object" in types or "array" in types
 
 
+def _holds_json_list(name: str, column_type: str) -> bool:
+    """Whether a column holds a list of JSON, at any depth (DUCKLKD-110)."""
+    return any(
+        path.endswith("[]") and leaf.upper() == "JSON"
+        for path, leaf in nested_leaf_paths(name, column_type)
+    )
+
+
 class ducklakeSink(SQLSink):
     """ducklake target sink class."""
 
@@ -1038,21 +1046,26 @@ class ducklakeSink(SQLSink):
     def _apply_inlining(self, table_types: dict[str, str]) -> None:
         """Give the table the configured ``data_inlining_row_limit``.
 
-        Kept at 0 for a table with a STRUCT or LIST column: DuckLake 1.5.2
-        fails to read back inlined rows holding a TIMESTAMP, TIMESTAMPTZ,
-        INTERVAL or UUID inside a STRUCT, or a JSON list (DUCKLKD-110). When
+        Kept at 0, on a Postgres catalog, for a table with a list of JSON
+        anywhere in a column (``JSON[]``, ``STRUCT(a JSON[])``): DuckLake 2.0
+        fails to read such inlined rows back from Postgres. DuckLake 1.5.2
+        failed on more nested types, on every catalog (DUCKLKD-110). When
         inlining is turned off for a table, its inlined rows are flushed to
         Parquet first. The table's option is changed only when it differs.
         """
         wanted = self.inlining.row_limit
-        nested = [name for name, typ in table_types.items() if is_nested_type(typ)]
-        if wanted and nested:
+        json_lists = (
+            [name for name, typ in table_types.items() if _holds_json_list(name, typ)]
+            if self.connector.catalog_type == "postgres"
+            else []
+        )
+        if wanted and json_lists:
             self.logger.warning(
-                "Keeping data inlining off for table %s: its STRUCT or LIST "
-                "column(s) %s can't always be read back inlined by DuckLake "
-                "1.5.2 (DUCKLKD-110).",
+                "Keeping data inlining off for table %s: DuckLake can't read "
+                "back inlined lists of JSON from a Postgres catalog, which "
+                "column(s) %s hold (DUCKLKD-110).",
                 self.target_table,
-                nested,
+                json_lists,
             )
             wanted = 0
         current = self.connector.table_inlining_limit(

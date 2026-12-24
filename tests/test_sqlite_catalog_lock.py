@@ -2,12 +2,11 @@
 
 When another process holds a read lock on the catalog file past the busy
 timeout, the SQLite COMMIT of a DuckLake transaction fails with
-``database is locked``. DuckDB's sqlite extension then keeps that SQLite
-connection, still inside the transaction SQLite leaves open after a busy
-COMMIT, so the attachment holds the catalog's write lock and every later
-statement fails the same way. ``DuckLakeConnector.execute`` detaches the
-catalog, which closes that connection and rolls the transaction back, and
-attaches it again before the next attempt.
+``database is locked``, and DuckLake doesn't retry it. DuckDB 1.5's sqlite
+extension then kept that transaction open, holding the catalog's write
+lock until the catalog was detached, so ``execute`` detached and attached
+it again. DuckDB 2.0 rolls it back (DUCKLKD-184): ``execute`` retries the
+query after its backoff, on the same attachment.
 
 The lock is held by a separate process: POSIX locks don't conflict within
 one process, so a holder in the test process would not block DuckDB.
@@ -127,13 +126,11 @@ def connector(
         }
     )
     attach = created._build_attach_statement()  # noqa: SLF001 (patched below)
-    assert "DATA_INLINING_ROW_LIMIT 0)" in attach
+    assert attach.endswith(");")
     monkeypatch.setattr(
         created,
         "_build_attach_statement",
-        lambda: attach.replace(
-            "DATA_INLINING_ROW_LIMIT 0)", f"DATA_INLINING_ROW_LIMIT 0, {BUSY_TIMEOUT})"
-        ),
+        lambda: f"{attach[: -len(');')]}, {BUSY_TIMEOUT});",
     )
     _on_backoff(monkeypatch, lambda: None)
     created.execute("CREATE TABLE ducklake_catalog.main.t (i INTEGER)")
@@ -162,17 +159,18 @@ def _data_files(tmp_path: Path) -> list[Path]:
     return sorted((tmp_path / "data").rglob("*.parquet"))
 
 
-class TestBusyCommitWedgesTheAttachment:
-    """The upstream behaviour the target works around, on DuckDB alone.
+class TestBusyCommitReleasesTheLock:
+    """The upstream behaviour the retry relies on, on DuckDB alone.
 
-    If DuckDB's sqlite extension starts closing the connection of a failed
-    COMMIT, these tests fail and the workaround can be reconsidered.
+    DuckDB 1.5 kept a busy COMMIT's transaction open, and the catalog
+    locked, until it was detached (DUCKLKD-82). If that comes back, this
+    test fails.
     """
 
-    def test_attachment_keeps_the_write_lock_until_detached(
+    def test_the_catalog_is_usable_after_a_busy_commit(
         self, tmp_path: Path, catalog_path: Path
     ) -> None:
-        """After a busy COMMIT, nothing reads the catalog until DETACH."""
+        """Nothing of the busy COMMIT stays: no lock, no rows, no file."""
         attach = (
             f"ATTACH 'ducklake:sqlite:{catalog_path}' AS lake "
             f"(DATA_PATH '{tmp_path / 'data'}/', DATA_INLINING_ROW_LIMIT 0, "
@@ -185,31 +183,21 @@ class TestBusyCommitWedgesTheAttachment:
 
         holder = ReadLockHolder(catalog_path)
         try:
-            with pytest.raises(duckdb.Error, match=r'"COMMIT": database is locked'):
+            with pytest.raises(duckdb.Error, match="Failed to commit: .*" + LOCKED):
                 con.execute("BEGIN; INSERT INTO lake.t VALUES (2); COMMIT;")
         finally:
             holder.release()
 
-        # The lock holder is gone, but the failed COMMIT's SQLite connection
-        # still holds the write lock: this process can't read, and another
-        # can't write.
-        with pytest.raises(duckdb.Error, match=LOCKED):
-            con.execute("SELECT count(*) FROM lake.t")
-        assert not other_process_can_write(catalog_path)
-        with pytest.raises(duckdb.Error, match="no transaction is active"):
-            con.execute("ROLLBACK")
-
-        con.execute("DETACH lake")
         assert other_process_can_write(catalog_path)
-        con.execute(attach)
-        # The busy COMMIT committed nothing, and DuckLake removed its file.
         assert con.execute("SELECT i FROM lake.t").fetchall() == [(1,)]
         assert len(_data_files(tmp_path)) == 1
+        con.execute("INSERT INTO lake.t VALUES (3)")
+        assert con.execute("SELECT i FROM lake.t ORDER BY i").fetchall() == [(1,), (3,)]
         con.close()
 
 
 class TestExecuteRecoversTheCatalog:
-    """execute() re-attaches a SQLite catalog after 'database is locked'."""
+    """execute() retries a query on a SQLite catalog after 'database is locked'."""
 
     def test_busy_commit_is_retried_on_a_fresh_attachment(
         self,
@@ -284,40 +272,26 @@ def _mock_connector(
 
 
 @pytest.mark.parametrize("catalog_type", ["postgres", "mysql", "duckdb"])
-def test_other_catalogs_do_not_reattach(
+def test_other_catalogs_do_not_retry_a_lock(
     catalog_type: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a SQLite catalog is re-attached; elsewhere the error is raised at once."""
+    """Only a SQLite catalog's lock is retried; elsewhere it is raised at once."""
     connector, cursor = _mock_connector(catalog_type, monkeypatch)
     with pytest.raises(DuckLakeConnectorError, match=LOCKED):
         connector.execute("SELECT 1")
     assert [c.args[0] for c in cursor.execute.call_args_list] == ["SELECT 1"]
 
 
-def test_sqlite_reattaches_before_each_retry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each failure detaches the catalog; each retry attaches it first."""
+def test_sqlite_retries_on_the_same_attachment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each attempt runs the query again; the catalog is never detached."""
     _on_backoff(monkeypatch, lambda: None)
     connector, cursor = _mock_connector("sqlite", monkeypatch)
-    statements: list[str] = []
-
-    def run(query: str, _parameters: object = None) -> None:
-        statements.append(query.split(" ", 1)[0])
-        if query == "SELECT 1":
-            raise duckdb.TransactionException(LOCKED)
-
-    cursor.execute.side_effect = run
+    statements = _scripted(cursor, {"SELECT": duckdb.TransactionException(LOCKED)})
     with pytest.raises(DuckLakeConnectorError, match="SQLite catalog catalog"):
         connector.execute("SELECT 1")
-    assert statements == [
-        "SELECT",
-        "DETACH",
-        "ATTACH",
-        "SELECT",
-        "DETACH",
-        "ATTACH",
-        "SELECT",
-        "DETACH",
-    ]
+    assert statements == ["SELECT", "SELECT", "SELECT"]
 
 
 def _scripted(cursor: Mock, failures: dict[str, Exception]) -> list[str]:
@@ -359,88 +333,3 @@ def test_every_attempt_is_logged(
     attempts = [r.getMessage() for r in caplog.records if "(attempt " in r.getMessage()]
     assert [a.split("(attempt ", 1)[1][:3] for a in attempts] == ["1/3", "2/3", "3/3"]
     assert attempts[-1].endswith("Retrying in 8s...")
-
-
-def test_a_locked_reattach_counts_as_a_failed_attempt(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A locked re-ATTACH is detached and retried; the error names the re-attach."""
-    _on_backoff(monkeypatch, lambda: None)
-    connector, cursor = _mock_connector("sqlite", monkeypatch)
-    locked = duckdb.TransactionException(LOCKED)
-    statements = _scripted(cursor, {"SELECT": locked, "ATTACH": locked})
-    with pytest.raises(DuckLakeConnectorError) as raised:
-        connector.execute("SELECT 1")
-    assert statements == ["SELECT", "DETACH", "ATTACH", "DETACH", "ATTACH", "DETACH"]
-    assert str(raised.value).startswith(
-        "Re-attaching the SQLite catalog catalog before query SELECT 1 "
-        "failed after 3 attempts"
-    )
-
-    # Still detached: the next query attaches the catalog first.
-    statements = _scripted(cursor, {})
-    connector.execute("SELECT 1")
-    assert statements == ["ATTACH", "SELECT"]
-
-
-def test_a_failed_reattach_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A re-ATTACH failing for another reason is raised at once, named as such."""
-    _on_backoff(monkeypatch, lambda: None)
-    connector, cursor = _mock_connector("sqlite", monkeypatch)
-    statements = _scripted(
-        cursor,
-        {
-            "SELECT": duckdb.TransactionException(LOCKED),
-            "ATTACH": duckdb.CatalogException("no such extension"),
-        },
-    )
-    with pytest.raises(DuckLakeConnectorError) as raised:
-        connector.execute("SELECT 1")
-    assert statements == ["SELECT", "DETACH", "ATTACH"]
-    assert str(raised.value) == (
-        "Re-attaching the SQLite catalog catalog before query SELECT 1 "
-        "failed with error: no such extension"
-    )
-
-
-def test_a_failed_detach_is_raised_and_leaves_the_catalog_attached(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A DETACH that fails ends execute() at once, naming the catalog.
-
-    The catalog stays attached (and wedged): the next query doesn't attach it.
-    """
-    _on_backoff(monkeypatch, lambda: None)
-    connector, cursor = _mock_connector("sqlite", monkeypatch)
-    statements = _scripted(
-        cursor,
-        {
-            "SELECT": duckdb.TransactionException(LOCKED),
-            "DETACH": duckdb.Error("detach failed"),
-        },
-    )
-    with pytest.raises(DuckLakeConnectorError) as raised:
-        connector.execute("SELECT 1")
-    assert statements == ["SELECT", "DETACH"]
-    assert str(raised.value) == (
-        "The SQLite catalog catalog is locked (database is locked), "
-        "and detaching it to release the lock failed: detach failed"
-    )
-
-    statements = _scripted(cursor, {})
-    connector.execute("SELECT 1")
-    assert statements == ["SELECT"]
-
-
-def test_close_forgets_the_detached_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A new connection attaches the catalog in its startup script, not again."""
-    _on_backoff(monkeypatch, lambda: None)
-    connector, cursor = _mock_connector("sqlite", monkeypatch)
-    _scripted(cursor, {"SELECT": duckdb.TransactionException(LOCKED)})
-    with pytest.raises(DuckLakeConnectorError):
-        connector.execute("SELECT 1")
-    connector.close()
-
-    statements = _scripted(cursor, {})
-    connector.execute("SELECT 1")
-    assert statements == ["SELECT"]

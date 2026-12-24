@@ -1,9 +1,10 @@
 """Runs the target in this process, whose time zone the caller set with ``TZ``.
 
-DuckDB reads the process's time zone once, when it is loaded, and makes it
-every new database's default ``TimeZone``; setting ``TZ`` in a running test
-process doesn't change it. So ``tests/test_session_time_zone.py`` starts this
-module in a child process with ``TZ`` set:
+DuckDB makes the process's time zone every new database's default
+``TimeZone``: DuckDB 1.5 read it once, when it was loaded; DuckDB 2.0 reads
+it as each database is created. So ``tests/test_session_time_zone.py`` starts
+this module in a child process with ``TZ`` set, which leaves the test
+process's own zone alone:
 
     python -m tests.zoned_run < payload.json
 
@@ -15,9 +16,8 @@ and the next one runs. The last line written to stdout is a JSON object:
 - ``runs``: for each run, ``{"zone": ...}``, its target session's zone, or
   ``{"error": "Type: message"}``;
 - ``reconnected``: for the first run's config, the session zone after the
-  target closed its connection and a query opened a new one, and after its
-  catalog was detached and attached again (the path of a locked SQLite
-  catalog, DUCKLKD-82), and whether a query then found the catalog.
+  target closed its connection and a query opened a new one, and whether a
+  query then found the catalog.
 """
 
 from __future__ import annotations
@@ -38,16 +38,13 @@ def _session_zone(target: Targetducklake) -> str:
 
 
 def _reconnected(config: dict) -> dict:
-    """The session zone after a reconnect, and after the catalog is re-attached."""
+    """The session zone after a reconnect, and whether the catalog is attached."""
     target = Targetducklake(config=config)
     connector = target.target_connector
     try:
         _session_zone(target)
         connector.close()
         zones = [_session_zone(target)]
-        connector._detach_catalog(duckdb.Error("database is locked"))  # noqa: SLF001
-        # The next query attaches the catalog again first.
-        zones.append(_session_zone(target))
         schemata = connector.execute(
             "SELECT count(*) FROM information_schema.schemata WHERE catalog_name = ?",
             [connector.catalog_name],
@@ -73,7 +70,7 @@ def _run(run: dict) -> dict:
 def main() -> None:
     """Run each payload run, then report the zones."""
     payload = json.load(sys.stdin)
-    default_zone = duckdb.connect().sql("SELECT current_setting('TimeZone')")
+    default_zone = duckdb.connect().execute("SELECT current_setting('TimeZone')")
     report = {
         "default_zone": default_zone.fetchone()[0],
         "runs": [_run(run) for run in payload["runs"]],

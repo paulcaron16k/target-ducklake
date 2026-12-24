@@ -544,7 +544,10 @@ class TestNestedStagingRoundTrip:
     EXPECTED = [  # noqa: RUF012
         (
             "{'id': 1, 'at': '2024-01-01 10:00:00+00', 'price': 9.99, 'select': s, "
-            "'b': \\x00\\x01\\xFE\\xFF, 'j': '{\"k\": [1, 2.5]}', 'tags': [x, NULL], "
+            # DuckDB 2.0 writes a BLOB inside a STRUCT quoted, its backslashes
+            # doubled; 1.5 wrote it bare.
+            "'b': '\\\\x00\\\\x01\\\\xFE\\\\xFF', 'j': '{\"k\": [1, 2.5]}', "
+            "'tags': [x, NULL], "
             "'items': [{'n': 1, 'f': 0.5}, NULL, {'n': NULL, 'f': NULL}]}"
         ),
         (
