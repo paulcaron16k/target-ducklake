@@ -452,3 +452,43 @@ def test_a_duckdb_catalog_runs_end_to_end_without_inlining(
     )
     assert len(con.execute(LIST_FILES).fetchall()) == 1
     con.close()
+
+
+# DuckLake 1.5 failed on a column name over 63 characters in an inlined-data
+# table on Postgres (ducklake#619), so the target truncates names for a
+# Postgres catalog (max_column_length). DuckLake 2.0 doesn't inline such a
+# table on Postgres, and writes its rows to a file: the truncation still keeps
+# the table inlinable, and existing tables keep their names (DUCKLKD-184).
+_LONG_NAME = """
+import sys, duckdb
+attach, name = sys.argv[1:3]
+con = duckdb.connect()
+con.execute(attach)
+con.execute(f'CREATE TABLE lake.u (id INTEGER, "{name}" INTEGER)')
+con.execute("INSERT INTO lake.u VALUES (1, 2)")
+print(con.execute(f'SELECT "{name}" FROM lake.u').fetchall())
+"""
+
+
+def test_ducklake_reads_back_a_long_column_name_inlined(lake: Lake) -> None:
+    """Pins ducklake#619's fix: a 70-character name loads, inlined but on Postgres."""
+    attach = lake.attach_sql().replace(
+        "DATA_INLINING_ROW_LIMIT 0", "DATA_INLINING_ROW_LIMIT 10"
+    )
+    result = subprocess.run(  # noqa: S603 (this interpreter, a fixed script)
+        [sys.executable, "-c", _LONG_NAME, attach, "c" * 70],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    )
+    assert result.stdout.strip() == "[(2,)]", result.stdout
+    assert _inlined_tables(lake) == (0 if lake.kind == "postgres" else 1)
+
+
+def _inlined_tables(lake: Lake) -> int:
+    """How many inlined-data tables the catalog has."""
+    meta = "__ducklake_metadata_lake" + (
+        f".{lake.meta_schema}" if lake.kind == "postgres" else ""
+    )
+    return lake.query(f"SELECT count(*) FROM {meta}.ducklake_inlined_data_tables")[0][0]  # noqa: S608

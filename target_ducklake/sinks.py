@@ -771,8 +771,10 @@ class ducklakeSink(SQLSink):
         singer-sdk's SQL targets and target-iceberg name columns; a name
         changed in a way that loses information is warned about. Truncated
         for a Postgres catalog, which caps identifiers at 63 characters
-        (NAMEDATALEN) and otherwise causes DuckLake binder errors; see
-        https://github.com/duckdb/ducklake/issues/619. The staging reads each
+        (NAMEDATALEN): DuckLake 1.5 failed on longer names in inlined data
+        (https://github.com/duckdb/ducklake/issues/619), and 2.0 doesn't
+        inline such a table; truncated, it can be, and existing tables keep
+        their names. The staging reads each
         column from its property's path (``_column_paths``).
 
         Raises:

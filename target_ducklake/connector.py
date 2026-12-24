@@ -1749,8 +1749,11 @@ class DuckLakeConnector(SQLConnector):
         type (as read from the table), so staged key values can be cast to it
         before comparison.
 
-        Note: MERGE INTO is not used due to issues with partitioned tables.
-        See: https://github.com/duckdb/ducklake/issues/643
+        MERGE INTO was avoided for partitioned tables, citing
+        https://github.com/duckdb/ducklake/issues/643 (wrong partition values,
+        closed); DuckLake 1.5.2 and 2.0 both MERGE into a partitioned table
+        correctly. DELETE then INSERT stays: it is what handles
+        ``delete_marked`` and the key casts above.
         """
         columns_sql = self._build_columns_sql(file_columns, target_table_columns)
         staged_keys_sql, key_match_sql = self._build_key_match_sql(
