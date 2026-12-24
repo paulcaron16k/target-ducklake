@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import os
+import re
 import shutil
 import uuid
 from collections.abc import Sequence
@@ -297,12 +298,44 @@ def _declares_container(prop: dict) -> bool:
     return "object" in types or "array" in types
 
 
-def _holds_json_list(name: str, column_type: str) -> bool:
-    """Whether a column holds a list of JSON, at any depth (DUCKLKD-110)."""
-    return any(
-        path.endswith("[]") and leaf.upper() == "JSON"
-        for path, leaf in nested_leaf_paths(name, column_type)
-    )
+def _unreadable_inlined(
+    catalog_type: str, table_types: dict[str, str]
+) -> tuple[list[str], str] | None:
+    """The columns DuckLake can't read back inlined from the catalog, and why.
+
+    On Postgres, a column with JSON as a list's element (``_holds_json_list``):
+    DuckLake 2.0 reads every other nested type back, on SQLite and Postgres.
+    A MySQL catalog wasn't probed on 2.0, so it keeps DuckLake 1.5.2's rule:
+    every STRUCT, list or MAP column. None when every column reads back.
+    """
+    if catalog_type == "postgres":
+        columns = [name for name, typ in table_types.items() if _holds_json_list(typ)]
+        reason = "lists of JSON from a Postgres catalog"
+    elif catalog_type == "mysql":
+        columns = [
+            name
+            for name, typ in table_types.items()
+            if is_nested_type(typ) or typ.upper().startswith("MAP")
+        ]
+        reason = "STRUCT, list or MAP columns from a MySQL catalog, unchecked on 2.0"
+    else:
+        return None
+    return (columns, reason) if columns else None
+
+
+# A quoted name in a DuckDB type, and JSON as a list's or array's element.
+_QUOTED_NAME = re.compile(r'"(?:[^"]|"")*"')
+_JSON_LIST = re.compile(r"\bJSON\s*\[", re.IGNORECASE)
+
+
+def _holds_json_list(column_type: str) -> bool:
+    """Whether a column's type has JSON as a list's element, anywhere in it.
+
+    In a STRUCT, a list or a MAP's key or value (DUCKLKD-110): DuckLake 2.0
+    can't read such inlined rows back from a Postgres catalog. Read from the
+    type's text, so a MAP counts too; quoted field names are left out.
+    """
+    return bool(_JSON_LIST.search(_QUOTED_NAME.sub("", column_type)))
 
 
 class ducklakeSink(SQLSink):
@@ -1048,26 +1081,21 @@ class ducklakeSink(SQLSink):
     def _apply_inlining(self, table_types: dict[str, str]) -> None:
         """Give the table the configured ``data_inlining_row_limit``.
 
-        Kept at 0, on a Postgres catalog, for a table with a list of JSON
-        anywhere in a column (``JSON[]``, ``STRUCT(a JSON[])``): DuckLake 2.0
-        fails to read such inlined rows back from Postgres. DuckLake 1.5.2
-        failed on more nested types, on every catalog (DUCKLKD-110). When
+        Kept at 0 for a table with a column DuckLake can't read back inlined
+        from its catalog (``_unreadable_inlined``, DUCKLKD-110). When
         inlining is turned off for a table, its inlined rows are flushed to
         Parquet first. The table's option is changed only when it differs.
         """
         wanted = self.inlining.row_limit
-        json_lists = (
-            [name for name, typ in table_types.items() if _holds_json_list(name, typ)]
-            if self.connector.catalog_type == "postgres"
-            else []
-        )
-        if wanted and json_lists:
+        unreadable = _unreadable_inlined(self.connector.catalog_type, table_types)
+        if wanted and unreadable:
+            columns, reason = unreadable
             self.logger.warning(
                 "Keeping data inlining off for table %s: DuckLake can't read "
-                "back inlined lists of JSON from a Postgres catalog, which "
-                "column(s) %s hold (DUCKLKD-110).",
+                "back inlined %s, which column(s) %s hold (DUCKLKD-110).",
                 self.target_table,
-                json_lists,
+                reason,
+                columns,
             )
             wanted = 0
         current = self.connector.table_inlining_limit(

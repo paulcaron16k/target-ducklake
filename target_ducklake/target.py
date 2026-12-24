@@ -1156,10 +1156,11 @@ class Targetducklake(SQLTarget):
                 "An insert of at most this many rows is stored in the catalog "
                 "(DuckLake data inlining) instead of a new Parquet file, so small "
                 "incremental runs don't create many tiny files. 0 (default) turns "
-                "inlining off. Kept off, on a Postgres catalog, for a table with a "
-                "list of JSON in a column, which DuckLake can't read back inlined "
-                "from Postgres. Set on each table as a DuckLake option. Can be set "
-                "per stream in stream_defaults and stream_overrides."
+                "inlining off. Kept off for a table with a column DuckLake can't "
+                "read back inlined: a list of JSON on a Postgres catalog, any "
+                "STRUCT, list or MAP on a MySQL one. Set on each table as a "
+                "DuckLake option. Can be set per stream in stream_defaults and "
+                "stream_overrides."
             ),
         ),
         th.Property(

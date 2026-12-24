@@ -19,6 +19,7 @@ from target_ducklake.layout import (
     check_layout_config,
     resolve_inlining,
 )
+from target_ducklake.sinks import _holds_json_list, _unreadable_inlined
 from target_ducklake.target import Targetducklake
 
 if TYPE_CHECKING:
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.ducklake_options
 
+MYSQL_REASON = "STRUCT, list or MAP columns from a MySQL catalog, unchecked on 2.0"
 # A property DuckDB types JSON[]: an array of objects without properties.
 JSON_LIST = {"type": "array", "items": {"type": "object"}}
 LIST_FILES = "SELECT data_file FROM ducklake_list_files('lake', 't', schema => 's')"
@@ -218,6 +220,19 @@ class TestInliningThroughListen:
         assert _inlined(lake) == inlined
         assert lake.query("SELECT count(*) FROM lake.s.t") == [(3,)]
 
+    def test_an_existing_map_of_json_lists_keeps_it_off_on_postgres(self, lake: Lake):
+        """The table's own columns count, whatever the stream declares."""
+        _run(lake, 1)
+        con = duckdb.connect()
+        con.execute(lake.attach_sql())
+        con.execute("ALTER TABLE lake.s.t ADD COLUMN m MAP(VARCHAR, JSON[])")
+        con.close()
+        _run(lake, 2, data_inlining_row_limit=10)
+        # On Postgres the limit that applies is already 0: no option is written.
+        expected = [] if lake.kind == "postgres" else [("10",)]
+        assert _table_option(lake) == expected
+        assert _inlined(lake) == (0 if lake.kind == "postgres" else 2)
+
     def test_a_json_list_added_later_turns_inlining_off_on_postgres(self, lake: Lake):
         """The rows inlined before are flushed, then inlining stays off."""
         _run(lake, 3, data_inlining_row_limit=10)
@@ -250,9 +265,59 @@ READ_BACK_INLINED = {
     "struct-uuid": ("STRUCT(a UUID)", "{'a': gen_random_uuid()}"),
     "json-list": ("JSON[]", "['{\"a\": 1}'::JSON]"),
     "struct-json-list": ("STRUCT(a JSON[])", "{'a': ['{\"a\": 1}'::JSON]}"),
+    "json-list-list": ("JSON[][]", "[['{\"a\": 1}'::JSON]]"),
+    "list-of-struct-json": ("STRUCT(a JSON)[]", "[{'a': '{\"a\": 1}'::JSON}]"),
+    "map-json-list": ("MAP(VARCHAR, JSON[])", "MAP {'k': ['{\"a\": 1}'::JSON]}"),
+    "map-json": ("MAP(VARCHAR, JSON)", "MAP {'k': '{\"a\": 1}'::JSON}"),
 }
-# The cases a catalog still can't read back inlined.
-UNREADABLE_ON = {"postgres": {"json-list", "struct-json-list"}, "sqlite": set()}
+# The cases a catalog still can't read back inlined: on Postgres, those with
+# JSON as a list's element, anywhere in the type (_holds_json_list).
+UNREADABLE_ON = {
+    "postgres": {"json-list", "struct-json-list", "json-list-list", "map-json-list"},
+    "sqlite": set(),
+}
+
+
+@pytest.mark.parametrize("case", list(READ_BACK_INLINED))
+def test_the_rule_matches_what_postgres_cant_read(case: str) -> None:
+    """A column holds a JSON list exactly when Postgres can't read it inlined."""
+    column_type, _ = READ_BACK_INLINED[case]
+    assert _holds_json_list(column_type) == (case in UNREADABLE_ON["postgres"])
+
+
+@pytest.mark.parametrize(
+    ("catalog_type", "column_type", "expected"),
+    [
+        ("postgres", "JSON[]", (["c"], "lists of JSON from a Postgres catalog")),
+        ("postgres", "STRUCT(a INTEGER)", None),
+        ("sqlite", "JSON[]", None),
+        ("duckdb", "JSON[]", None),
+        ("mysql", "STRUCT(a INTEGER)", (["c"], MYSQL_REASON)),
+        ("mysql", "INTEGER[]", (["c"], MYSQL_REASON)),
+        ("mysql", "MAP(VARCHAR, INTEGER)", (["c"], MYSQL_REASON)),
+        ("mysql", "JSON", None),
+    ],
+)
+def test_which_catalogs_keep_inlining_off(
+    catalog_type: str, column_type: str, expected: object
+) -> None:
+    """Postgres for JSON lists; MySQL, unchecked on 2.0, for any nested column."""
+    assert _unreadable_inlined(catalog_type, {"c": column_type}) == expected
+
+
+@pytest.mark.parametrize(
+    ("column_type", "expected"),
+    [
+        ('STRUCT("JSON[" INTEGER)', False),
+        ("STRUCT(json INTEGER[])", False),
+        ("MAP(JSON[], INTEGER)", True),
+        ("STRUCT(m MAP(VARCHAR, STRUCT(a JSON[])))", True),
+        ("json[]", True),
+    ],
+)
+def test_the_rule_reads_the_type_not_its_names(column_type: str, *, expected: bool):
+    """Quoted and unquoted field names that look like a JSON list don't count."""
+    assert _holds_json_list(column_type) == expected
 
 
 # How DuckLake reports the failure.
