@@ -883,14 +883,32 @@ class TestParquetTypes:
     def test_nanosecond_timestamps(
         self, lake: Lake, tmp_path: Path, tz: str | None, expected: str
     ):
-        """Cut to microseconds; a timestamp without a time zone is UTC."""
+        """Cut to microseconds; a timestamp without a time zone is UTC.
+
+        Cut as a RECORD's text is, before 1970 too: DuckDB 1.5.2 cut toward
+        the epoch, making 23:59:59.999999999 before it 1970-01-01 00:00:00
+        (DUCKLKD-184).
+        """
         nanos = 1_704_067_200_123_456_789  # 2024-01-01T00:00:00.123456789Z
         table = pa.table(
-            {"id": [1, 2], "ts": pa.array([nanos, None], pa.timestamp("ns", tz=tz))}
+            {
+                "id": [1, 2, 3],
+                "ts": pa.array([nanos, None, -1], pa.timestamp("ns", tz=tz)),
+            }
         )
         url = _parquet(tmp_path / "a.parquet", table)
         _listen(lake, [_schema(), _batch([url], "parquet")])
-        assert _rows(lake, columns="ts::VARCHAR") == [(expected,), (None,)]
+        before_1970 = "1969-12-31 23:59:59.999999+00"
+        assert _rows(lake, columns="ts::VARCHAR") == [
+            (expected,),
+            (None,),
+            (before_1970,),
+        ]
+        lake.query("DROP TABLE lake.s.t")
+        text = "1969-12-31T23:59:59.999999999Z"
+        record = {"id": 3, "ts": text}
+        _listen(lake, [_schema(), *_records([record])])
+        assert _rows(lake, columns="ts::VARCHAR") == [(before_1970,)]
 
     def test_a_map_into_a_json_column(self, lake: Lake, tmp_path: Path):
         """As an object, an empty map as {}."""
