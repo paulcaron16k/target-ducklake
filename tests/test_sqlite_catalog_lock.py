@@ -199,7 +199,7 @@ class TestBusyCommitReleasesTheLock:
 class TestExecuteRecoversTheCatalog:
     """execute() retries a query on a SQLite catalog after 'database is locked'."""
 
-    def test_busy_commit_is_retried_on_a_fresh_attachment(
+    def test_busy_commit_is_retried_on_the_same_attachment(
         self,
         tmp_path: Path,
         catalog_path: Path,
