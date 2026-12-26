@@ -23,7 +23,7 @@
 
 name: target-ducklake
 namespace: target_ducklake
-pip_url: target-ducklake[nats]@git+https://github.com/paulcaron16k/target-ducklake-definite.git@<tag>
+pip_url: target-ducklake[nats]@git+https://github.com/paulcaron16k/target-ducklake.git@<tag>
 capabilities:
 - about
 - stream-maps

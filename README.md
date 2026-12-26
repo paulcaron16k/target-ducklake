@@ -1,6 +1,8 @@
 # target-ducklake
 
-`target-ducklake` is a Singer target for ducklake. This target is in development and may not be stable. I built this with GCS in mind, but it should work with S3 and local storage, though this has not been tested extensively.
+`target-ducklake` is a Singer target for [DuckLake](https://ducklake.select), built with the Meltano Singer SDK. It loads into GCS, S3 or local storage, with a Postgres, SQLite, MySQL or DuckDB catalog.
+
+It is derived from [definite-app/target-ducklake](https://github.com/definite-app/target-ducklake) by Steven Wang (Apache-2.0), which was its starting point; see [NOTICE](NOTICE).
 
 Supports append, merge, and overwrite load methods (default is merge). The load method can be configured using the `load_method` setting, for every stream or per stream (see [Load method and keys per stream](#load-method-and-keys-per-stream)). If no key properties are provided and `overwrite_if_no_pk` is true, data will be overwritten. Otherwise, the configured load method determines the behavior.
 
@@ -57,7 +59,7 @@ plugins:
     loaders:
     - name: target-ducklake
       namespace: target_ducklake
-      pip_url: https://github.com/definite-app/target-ducklake.git
+      pip_url: target-ducklake@git+https://github.com/paulcaron16k/target-ducklake.git@<tag>
       config:
         catalog_url: postgres://test:test@localhost:5432/test_db
         data_path: gs://test-bucket/test-path
@@ -81,7 +83,7 @@ For the full loader declaration (every setting, with its kind and whether it is 
 Two generated files describe the settings to tools that configure the target:
 
 - **`spec.json`**: the destination spec the xflow admin UI builds its form from (Airbyte's `ConnectorSpecification` shape: `documentationUrl`, `supportsDbt`, `supportedDestinationSyncModes` and a draft-07 `connectionSpecification`). It is generated from `config_jsonschema` in `target_ducklake/target.py`, so each field's title, description, type, enum, default and `airbyte_secret` flag are the setting's own. `target_ducklake/admin_spec.py` holds what only the form needs: the settings it offers and their order, the required ones, why every other setting is left out (a new setting fails the tests until it is offered or left out with a reason), and the sync modes the load methods give: `append` → `append`, `merge` → `append_dedup`, `overwrite` → `overwrite`. The form offers the catalog, storage and schema settings, `load_method` and `batch_size_rows`; per-pipeline settings (`stream_defaults`, `nats`, ...) are left to an engineer.
-- **`plugin-declaration.yml`**: the declaration a Meltano project copies under `plugins.loaders`, since target-ducklake is not on Meltano Hub. It is `meltano.yml`'s `target-ducklake` loader with an installable `pip_url` (`target-ducklake[nats]@git+https://github.com/paulcaron16k/target-ducklake-definite.git@<tag>`: replace `<tag>` with a release tag). Use it only with the first release that contains it, or a later one: earlier tags (v0.0.2) have neither the `nats` extra nor several of the declared settings. Nested settings keep their dotted names (`nats.servers`), and free-form objects (`stream_defaults`, `stream_overrides`, `batch_config`) are one setting of kind `object`.
+- **`plugin-declaration.yml`**: the declaration a Meltano project copies under `plugins.loaders`, since target-ducklake is not on Meltano Hub. It is `meltano.yml`'s `target-ducklake` loader with an installable `pip_url` (`target-ducklake[nats]@git+https://github.com/paulcaron16k/target-ducklake.git@<tag>`: replace `<tag>` with a release tag). Use it only with the first release that contains it, or a later one: earlier tags (v0.0.2) have neither the `nats` extra nor several of the declared settings. Nested settings keep their dotted names (`nats.servers`), and free-form objects (`stream_defaults`, `stream_overrides`, `batch_config`) are one setting of kind `object`.
 
 Credentials (`catalog_url`, `public_key`, `secret_key`, `nats.password`, `nats.token`) are secret on every surface: `secret` in `config_jsonschema`, `airbyte_secret` in `spec.json`, `sensitive: true` and `kind: password` in `meltano.yml` and the declaration.
 

@@ -1,8 +1,10 @@
-# target-ducklake Fork Development Model
+# target-ducklake Fork Development Model (historical)
+
+> **Historical.** This was the model while the repository was a fork of definite-app/target-ducklake, from 2026-10-17 until DUCKLKD-186 (2026-12) separated it. No fix was ever offered upstream, and `xflow_dev` is now `main`. The current workflow is [development-model.md](development-model.md). The patch tracker's upstream columns are retired: it is kept as the list of fixes made while this was a fork.
 
 As of 2026-10-17 · Paul Caron · Source doc: <https://claude.ai/code/artifact/81069ffa-592f-4853-a473-bf51fc7213ff>
 
-We extend the Definite target in our fork, [paulcaron16k/target-ducklake-definite](https://github.com/paulcaron16k/target-ducklake-definite), and offer general fixes upstream to [definite-app/target-ducklake](https://github.com/definite-app/target-ducklake) when we choose. We deploy from the fork's `xflow_dev` branch: upstream `main` plus our patches. Work is planned on the [Target DuckLake (Definite fork)](https://github.com/users/paulcaron16k/projects/34) board (key DUCKLKD, managed with `gh agile`). A story or bug is Done when it's merged into `xflow_dev`; an upstream pull request is optional.
+We extend the Definite target in our fork, [paulcaron16k/target-ducklake](https://github.com/paulcaron16k/target-ducklake), and offer general fixes upstream to [definite-app/target-ducklake](https://github.com/definite-app/target-ducklake) when we choose. We deploy from the fork's `xflow_dev` branch: upstream `main` plus our patches. Work is planned on the [Target DuckLake (Definite fork)](https://github.com/users/paulcaron16k/projects/34) board (key DUCKLKD, managed with `gh agile`). A story or bug is Done when it's merged into `xflow_dev`; an upstream pull request is optional.
 
 Why this model:
 
@@ -131,7 +133,7 @@ Rules for an upstream pull request:
 loaders:
 - name: target-ducklake
   namespace: target_ducklake
-  pip_url: git+https://github.com/paulcaron16k/target-ducklake-definite.git@<tag-or-sha>
+  pip_url: git+https://github.com/paulcaron16k/target-ducklake.git@<tag-or-sha>
 ```
 
 Tag each deployed build as `xflow-YYYY.MM.DD` on `xflow_dev`. Release notes then list which patches are upstream and which are fork-only.
@@ -140,73 +142,73 @@ Tag each deployed build as `xflow-YYYY.MM.DD` on `xflow_dev`. Release notes then
 
 ## Patch tracker
 
-The [project board](https://github.com/users/paulcaron16k/projects/34) tracks each issue's status; this table tracks only where each fix stands upstream.
+The [project board](https://github.com/users/paulcaron16k/projects/34) tracks each issue's status. This table listed where each fix stood upstream; none was offered, so only the fixes and their commits remain.
 
-| Issue | Branch | Upstream PR | Upstream status |
-| --- | --- | --- | --- |
-| [DUCKLKD-16](https://github.com/paulcaron16k/target-ducklake-definite/issues/16) Preserve decimal precision | `general/DUCKLKD-16_decimal-precision` (`c9ba9ca`) | — | In fork, PR not opened |
-| [DUCKLKD-17](https://github.com/paulcaron16k/target-ducklake-definite/issues/17) Keep last record per key | `general/DUCKLKD-17_dedup-keep-last` (`a75308d`) | — | In fork, PR not opened |
-| [DUCKLKD-18](https://github.com/paulcaron16k/target-ducklake-definite/issues/18) Match composite keys per column | `general/DUCKLKD-18_composite-key-merge` (`48b523d`) | — | In fork, PR not opened |
-| [DUCKLKD-19](https://github.com/paulcaron16k/target-ducklake-definite/issues/19) Temporal merge keys never match | squash `4466be0` (fork PR #45) | — | In fork, PR not opened |
-| [DUCKLKD-21](https://github.com/paulcaron16k/target-ducklake-definite/issues/21) Honour x-sql-datatype hints | squash `683bd73` (fork PR #46) | — | In fork, PR not opened |
-| [DUCKLKD-48](https://github.com/paulcaron16k/target-ducklake-definite/issues/48) Merge keys cast to the table's column types | squash `09a6e91` (fork PR #52) | — | In fork, PR not opened |
-| [DUCKLKD-49](https://github.com/paulcaron16k/target-ducklake-definite/issues/49) NULL key values match NULL in merges | squash `8f83caf` (fork PR #54) | — | In fork, PR not opened |
-| [DUCKLKD-47](https://github.com/paulcaron16k/target-ducklake-definite/issues/47) Stage timestamps with any fixed UTC offset | squash `f06c733` (fork PR #56) | — | In fork, PR not opened |
-| [DUCKLKD-50](https://github.com/paulcaron16k/target-ducklake-definite/issues/50) Honour hints on anyOf properties; reject impossible decimal hints | squash `0bb2fe7` (fork PR #58) | — | In fork, PR not opened |
-| [DUCKLKD-59](https://github.com/paulcaron16k/target-ducklake-definite/issues/59) Cap decimals above 38 digits without losing integer digits | squash `ac91dc2` (fork PR #62) | — | In fork, PR not opened |
-| [DUCKLKD-60](https://github.com/paulcaron16k/target-ducklake-definite/issues/60) Untyped properties become JSON columns; flatten_schema no longer mutates its input | squash `5e8461c` (fork PR #64) | — | In fork, PR not opened |
-| [DUCKLKD-65](https://github.com/paulcaron16k/target-ducklake-definite/issues/65) + [DUCKLKD-66](https://github.com/paulcaron16k/target-ducklake-definite/issues/66) oneOf/allOf/{} properties get columns; choice types keep their declared order | squash `6ca7032` (fork PR #67) | — | In fork, PR not opened |
-| [DUCKLKD-70](https://github.com/paulcaron16k/target-ducklake-definite/issues/70) Null in a JSON column is SQL NULL | squash `49d221e` (fork PR #71) | — | In fork, PR not opened |
-| [DUCKLKD-69](https://github.com/paulcaron16k/target-ducklake-definite/issues/69) Auto-cast timestamps for choice properties | squash `e5445b9` (fork PR #72) | — | In fork, PR not opened |
-| [DUCKLKD-53](https://github.com/paulcaron16k/target-ducklake-definite/issues/53) Match existing columns case-insensitively | squash `4b3880a` (fork PR #73) | — | In fork, PR not opened |
-| [DUCKLKD-55](https://github.com/paulcaron16k/target-ducklake-definite/issues/55) convert_tz_to_utc converts date-time text | squash `472e2bc` (fork PR #75) | — | In fork, PR not opened |
-| [DUCKLKD-57](https://github.com/paulcaron16k/target-ducklake-definite/issues/57) Mixed-zone batches keep each value's zone | squash `3798b52` (fork PR #76) | — | In fork, PR not opened |
-| [DUCKLKD-68](https://github.com/paulcaron16k/target-ducklake-definite/issues/68) + [DUCKLKD-61](https://github.com/paulcaron16k/target-ducklake-definite/issues/61) Staging follows the column type; conflicting hints ignored | squash `2c668e9` (fork PR #74) | — | In fork, PR not opened |
-| [DUCKLKD-63](https://github.com/paulcaron16k/target-ducklake-definite/issues/63) Stage numbers at an existing column's type | squash `aac6968` (fork PR #77) | — | In fork, PR not opened |
-| [DUCKLKD-51](https://github.com/paulcaron16k/target-ducklake-definite/issues/51) More x-sql-datatype spellings | squash `ab371be` (fork PR #78) | — | In fork, PR not opened |
-| [DUCKLKD-79](https://github.com/paulcaron16k/target-ducklake-definite/issues/79) SQLite catalogs drain one sink at a time; failed parallel drains exit cleanly | squash `ebb2e28` (fork PR #80) | — | In fork, PR not opened |
-| [DUCKLKD-20](https://github.com/paulcaron16k/target-ducklake-definite/issues/20) Atomic overwrite; ACTIVATE_VERSION retires other versions (soft by default) | squash `87f8e9f` (fork PR #83) | — | In fork, PR not opened |
-| [DUCKLKD-38](https://github.com/paulcaron16k/target-ducklake-definite/issues/38) Sort keys and bucket partitions (target-iceberg config shape) | squash `72a97db` (fork PR #93) | — | In fork, PR not opened |
-| [DUCKLKD-94](https://github.com/paulcaron16k/target-ducklake-definite/issues/94) Shared target-iceberg config and Zamboni table-config.json (v2, contract-pinned) | squash `80362a3` (fork PR #95) | — | In fork, PR not opened |
-| [DUCKLKD-84](https://github.com/paulcaron16k/target-ducklake-definite/issues/84) x-singer.decimal without integer precision and scale is VARCHAR, not DECIMAL(18,3) | squash `701991e` (fork PR #96) | — | In fork, PR not opened |
-| [DUCKLKD-97](https://github.com/paulcaron16k/target-ducklake-definite/issues/97) Key values the key column would round fail the batch instead of merging distinct keys | squash `77991dc` (fork PR #98) | — | In fork, PR not opened |
-| [DUCKLKD-99](https://github.com/paulcaron16k/target-ducklake-definite/issues/99) `value_type_checking`: rounding warned (permissive, default) or failed (strict); number on an integer column no longer rounded silently | squash `5ebe7f9` (fork PR #100) | — | In fork, PR not opened |
-| [DUCKLKD-22](https://github.com/paulcaron16k/target-ducklake-definite/issues/22) Decimals inside JSON columns keep every digit, as JSON numbers | squash `516db8c` (fork PR #101) | — | In fork, PR not opened |
-| [DUCKLKD-89](https://github.com/paulcaron16k/target-ducklake-definite/issues/89) date-time properties load as TIMESTAMPTZ by default (`date_time_type`), as in target-iceberg | squash `87d37d5` (fork PR #102) | — | In fork, PR not opened |
-| [DUCKLKD-103](https://github.com/paulcaron16k/target-ducklake-definite/issues/103) meltano.yml valid YAML and valid against Meltano's schema | squash `551d2be` (fork PR #105) | — | In fork, PR not opened |
-| [DUCKLKD-104](https://github.com/paulcaron16k/target-ducklake-definite/issues/104) Date-times whose UTC time leaves Python's years load as UTC instead of failing the batch | squash `131e348` (fork PR #106) | — | In fork, PR not opened |
-| [DUCKLKD-91](https://github.com/paulcaron16k/target-ducklake-definite/issues/91) Strings with contentEncoding: base64 load as BLOB, decoded strictly, as in target-iceberg | squash `584ffa9` (fork PR #107) | — | In fork, PR not opened |
-| [DUCKLKD-108](https://github.com/paulcaron16k/target-ducklake-definite/issues/108) Nested staging: STRUCT and LIST staged from DuckDB types, scalar rules at every depth | squash `f2e90f8` (fork PR #111) | — | In fork, PR not opened |
-| [DUCKLKD-85](https://github.com/paulcaron16k/target-ducklake-definite/issues/85) Native STRUCT and LIST columns (`nested_types`), as in target-iceberg | squash `c01c18d` (fork PR #112) | — | In fork, PR not opened |
-| [DUCKLKD-109](https://github.com/paulcaron16k/target-ducklake-definite/issues/109) Nested schema changes on existing STRUCT/LIST columns; Postgres retest | squash `8c7d115` (fork PR #113) | — | In fork, PR not opened |
-| [DUCKLKD-39](https://github.com/paulcaron16k/target-ducklake-definite/issues/39) Configurable data inlining, flushed at a threshold (with DUCKLKD-110) | squash `e804ba2` (fork PR #114) | — | In fork, PR not opened |
-| [DUCKLKD-23](https://github.com/paulcaron16k/target-ducklake-definite/issues/23) Delete rows marked with _sdc_deleted_at (opt-in), as CDC taps report deletes | squash `f3e8de9` (fork PR #115) | — | In fork, PR not opened |
-| [DUCKLKD-41](https://github.com/paulcaron16k/target-ducklake-definite/issues/41) per-stream load_method / write_mode / key_properties | squash `aef9711` (fork PR #116) | — | In fork, PR not opened |
-| [DUCKLKD-92](https://github.com/paulcaron16k/target-ducklake-definite/issues/92) batch_size_rows honoured; max_batch_size deprecated | squash `fd59a61` (fork PR #117) | — | In fork, PR not opened |
-| [DUCKLKD-40](https://github.com/paulcaron16k/target-ducklake-definite/issues/40) BATCH messages through the RECORD path (replaced by DUCKLKD-119: BATCH files loaded through DuckDB) | squash `71c351f` (fork PR #118) | — | In fork, PR not opened |
-| [DUCKLKD-43](https://github.com/paulcaron16k/target-ducklake-definite/issues/43) type_source coercion | squash `f713460` (fork PR #120) | — | In fork, PR not opened |
-| [DUCKLKD-86](https://github.com/paulcaron16k/target-ducklake-definite/issues/86) writeCompleted events over NATS | squash `e944821` (fork PR #121) | — | In fork, PR not opened |
-| [DUCKLKD-87](https://github.com/paulcaron16k/target-ducklake-definite/issues/87) opt-in conform_column_names | squash `d2f0ede` (fork PR #122) | — | In fork, PR not opened |
-| [DUCKLKD-42](https://github.com/paulcaron16k/target-ducklake-definite/issues/42) spec.json and plugin declaration | squash `27c1009` (fork PR #125) | — | In fork, PR not opened |
-| [DUCKLKD-44](https://github.com/paulcaron16k/target-ducklake-definite/issues/44) same-table collisions | squash `c1c5a04` (fork PR #126) | — | In fork, PR not opened |
-| [DUCKLKD-90](https://github.com/paulcaron16k/target-ducklake-definite/issues/90) Load provenance on DuckLake snapshots | squash `dd798ba` (fork PR #129) | — | In fork, PR not opened |
-| [DUCKLKD-127](https://github.com/paulcaron16k/target-ducklake-definite/issues/127) Null-mapped streams leave their table alone | squash `d820a67` (fork PR #130) | — | In fork, PR not opened |
-| [DUCKLKD-82](https://github.com/paulcaron16k/target-ducklake-definite/issues/82) SQLite busy-COMMIT wedge: detach, re-attach, retry | squash `455a5a5` (fork PR #132) | — | In fork, PR not opened |
-| [DUCKLKD-128](https://github.com/paulcaron16k/target-ducklake-definite/issues/128) Quote and escape names and settings in SQL | squash `8979889` (fork PR #133) | — | In fork, PR not opened |
-| [DUCKLKD-123](https://github.com/paulcaron16k/target-ducklake-definite/issues/123) One rule for JSON text in object and array properties | squash `da8e5a8` (fork PR #131) | — | In fork, PR not opened |
-| [DUCKLKD-124](https://github.com/paulcaron16k/target-ducklake-definite/issues/124) Mid-run SCHEMA changes load | squash `95dbe67` (fork PR #134) | — | In fork, PR not opened |
-| [DUCKLKD-136](https://github.com/paulcaron16k/target-ducklake-definite/issues/136) Overwrite keeps one row per key across batches | squash `e71bff6` (fork PR #138) | — | In fork, PR not opened |
-| [DUCKLKD-135](https://github.com/paulcaron16k/target-ducklake-definite/issues/135) Case-only name differences resolve to one table | squash `04bf592` (fork PR #139) | — | In fork, PR not opened |
-| [DUCKLKD-137](https://github.com/paulcaron16k/target-ducklake-definite/issues/137) String property into a non-VARCHAR column: load castable text, fail early otherwise | squash `de80672` (fork PR #141) | — | In fork, PR not opened |
-| [DUCKLKD-142](https://github.com/paulcaron16k/target-ducklake-definite/issues/142) Numbers into a BOOLEAN column follow value_type_checking | squash `c96ff66` (fork PR #146) | — | In fork, PR not opened |
-| [DUCKLKD-143](https://github.com/paulcaron16k/target-ducklake-definite/issues/143) A time of day into a DATE column follows value_type_checking | squash `c96ff66` (fork PR #146) | — | In fork, PR not opened |
-| [DUCKLKD-144](https://github.com/paulcaron16k/target-ducklake-definite/issues/144) Dates into TIMESTAMPTZ load as midnight UTC | squash `c96ff66` (fork PR #146) | — | In fork, PR not opened |
-| [DUCKLKD-145](https://github.com/paulcaron16k/target-ducklake-definite/issues/145) No-cast type pairs fail at the first batch with a value | squash `c96ff66` (fork PR #146) | — | In fork, PR not opened |
-| [DUCKLKD-148](https://github.com/paulcaron16k/target-ducklake-definite/issues/148) Session time zone UTC | squash `3c31196` (fork PR #149) | — | In fork, PR not opened |
-| [DUCKLKD-119](https://github.com/paulcaron16k/target-ducklake-definite/issues/119) DUCKLKD-119 BATCH via DuckDB | squash `3c02651` (fork PR #154) | — | In fork, PR not opened |
-| [DUCKLKD-157](https://github.com/paulcaron16k/target-ducklake-definite/issues/157) DUCKLKD-157 RECORD via JSONL (phase 1) | squash `cf15b0f` (fork PR #158) | — | In fork, PR not opened |
-| [DUCKLKD-157](https://github.com/paulcaron16k/target-ducklake-definite/issues/157) DUCKLKD-157 RECORD fast path (phase 2) | squash `d6f96d4` (fork PR #159) | — | In fork, PR not opened |
-| [DUCKLKD-184](https://github.com/paulcaron16k/target-ducklake/issues/184) DuckDB 2.0.1 upgrade | squash `b873e76` (fork PR #187) | — | In fork, PR not opened |
+| Issue | Branch |
+| --- | --- |
+| [DUCKLKD-16](https://github.com/paulcaron16k/target-ducklake/issues/16) Preserve decimal precision | `general/DUCKLKD-16_decimal-precision` (`c9ba9ca`) |
+| [DUCKLKD-17](https://github.com/paulcaron16k/target-ducklake/issues/17) Keep last record per key | `general/DUCKLKD-17_dedup-keep-last` (`a75308d`) |
+| [DUCKLKD-18](https://github.com/paulcaron16k/target-ducklake/issues/18) Match composite keys per column | `general/DUCKLKD-18_composite-key-merge` (`48b523d`) |
+| [DUCKLKD-19](https://github.com/paulcaron16k/target-ducklake/issues/19) Temporal merge keys never match | squash `4466be0` (fork PR #45) |
+| [DUCKLKD-21](https://github.com/paulcaron16k/target-ducklake/issues/21) Honour x-sql-datatype hints | squash `683bd73` (fork PR #46) |
+| [DUCKLKD-48](https://github.com/paulcaron16k/target-ducklake/issues/48) Merge keys cast to the table's column types | squash `09a6e91` (fork PR #52) |
+| [DUCKLKD-49](https://github.com/paulcaron16k/target-ducklake/issues/49) NULL key values match NULL in merges | squash `8f83caf` (fork PR #54) |
+| [DUCKLKD-47](https://github.com/paulcaron16k/target-ducklake/issues/47) Stage timestamps with any fixed UTC offset | squash `f06c733` (fork PR #56) |
+| [DUCKLKD-50](https://github.com/paulcaron16k/target-ducklake/issues/50) Honour hints on anyOf properties; reject impossible decimal hints | squash `0bb2fe7` (fork PR #58) |
+| [DUCKLKD-59](https://github.com/paulcaron16k/target-ducklake/issues/59) Cap decimals above 38 digits without losing integer digits | squash `ac91dc2` (fork PR #62) |
+| [DUCKLKD-60](https://github.com/paulcaron16k/target-ducklake/issues/60) Untyped properties become JSON columns; flatten_schema no longer mutates its input | squash `5e8461c` (fork PR #64) |
+| [DUCKLKD-65](https://github.com/paulcaron16k/target-ducklake/issues/65) + [DUCKLKD-66](https://github.com/paulcaron16k/target-ducklake/issues/66) oneOf/allOf/{} properties get columns; choice types keep their declared order | squash `6ca7032` (fork PR #67) |
+| [DUCKLKD-70](https://github.com/paulcaron16k/target-ducklake/issues/70) Null in a JSON column is SQL NULL | squash `49d221e` (fork PR #71) |
+| [DUCKLKD-69](https://github.com/paulcaron16k/target-ducklake/issues/69) Auto-cast timestamps for choice properties | squash `e5445b9` (fork PR #72) |
+| [DUCKLKD-53](https://github.com/paulcaron16k/target-ducklake/issues/53) Match existing columns case-insensitively | squash `4b3880a` (fork PR #73) |
+| [DUCKLKD-55](https://github.com/paulcaron16k/target-ducklake/issues/55) convert_tz_to_utc converts date-time text | squash `472e2bc` (fork PR #75) |
+| [DUCKLKD-57](https://github.com/paulcaron16k/target-ducklake/issues/57) Mixed-zone batches keep each value's zone | squash `3798b52` (fork PR #76) |
+| [DUCKLKD-68](https://github.com/paulcaron16k/target-ducklake/issues/68) + [DUCKLKD-61](https://github.com/paulcaron16k/target-ducklake/issues/61) Staging follows the column type; conflicting hints ignored | squash `2c668e9` (fork PR #74) |
+| [DUCKLKD-63](https://github.com/paulcaron16k/target-ducklake/issues/63) Stage numbers at an existing column's type | squash `aac6968` (fork PR #77) |
+| [DUCKLKD-51](https://github.com/paulcaron16k/target-ducklake/issues/51) More x-sql-datatype spellings | squash `ab371be` (fork PR #78) |
+| [DUCKLKD-79](https://github.com/paulcaron16k/target-ducklake/issues/79) SQLite catalogs drain one sink at a time; failed parallel drains exit cleanly | squash `ebb2e28` (fork PR #80) |
+| [DUCKLKD-20](https://github.com/paulcaron16k/target-ducklake/issues/20) Atomic overwrite; ACTIVATE_VERSION retires other versions (soft by default) | squash `87f8e9f` (fork PR #83) |
+| [DUCKLKD-38](https://github.com/paulcaron16k/target-ducklake/issues/38) Sort keys and bucket partitions (target-iceberg config shape) | squash `72a97db` (fork PR #93) |
+| [DUCKLKD-94](https://github.com/paulcaron16k/target-ducklake/issues/94) Shared target-iceberg config and Zamboni table-config.json (v2, contract-pinned) | squash `80362a3` (fork PR #95) |
+| [DUCKLKD-84](https://github.com/paulcaron16k/target-ducklake/issues/84) x-singer.decimal without integer precision and scale is VARCHAR, not DECIMAL(18,3) | squash `701991e` (fork PR #96) |
+| [DUCKLKD-97](https://github.com/paulcaron16k/target-ducklake/issues/97) Key values the key column would round fail the batch instead of merging distinct keys | squash `77991dc` (fork PR #98) |
+| [DUCKLKD-99](https://github.com/paulcaron16k/target-ducklake/issues/99) `value_type_checking`: rounding warned (permissive, default) or failed (strict); number on an integer column no longer rounded silently | squash `5ebe7f9` (fork PR #100) |
+| [DUCKLKD-22](https://github.com/paulcaron16k/target-ducklake/issues/22) Decimals inside JSON columns keep every digit, as JSON numbers | squash `516db8c` (fork PR #101) |
+| [DUCKLKD-89](https://github.com/paulcaron16k/target-ducklake/issues/89) date-time properties load as TIMESTAMPTZ by default (`date_time_type`), as in target-iceberg | squash `87d37d5` (fork PR #102) |
+| [DUCKLKD-103](https://github.com/paulcaron16k/target-ducklake/issues/103) meltano.yml valid YAML and valid against Meltano's schema | squash `551d2be` (fork PR #105) |
+| [DUCKLKD-104](https://github.com/paulcaron16k/target-ducklake/issues/104) Date-times whose UTC time leaves Python's years load as UTC instead of failing the batch | squash `131e348` (fork PR #106) |
+| [DUCKLKD-91](https://github.com/paulcaron16k/target-ducklake/issues/91) Strings with contentEncoding: base64 load as BLOB, decoded strictly, as in target-iceberg | squash `584ffa9` (fork PR #107) |
+| [DUCKLKD-108](https://github.com/paulcaron16k/target-ducklake/issues/108) Nested staging: STRUCT and LIST staged from DuckDB types, scalar rules at every depth | squash `f2e90f8` (fork PR #111) |
+| [DUCKLKD-85](https://github.com/paulcaron16k/target-ducklake/issues/85) Native STRUCT and LIST columns (`nested_types`), as in target-iceberg | squash `c01c18d` (fork PR #112) |
+| [DUCKLKD-109](https://github.com/paulcaron16k/target-ducklake/issues/109) Nested schema changes on existing STRUCT/LIST columns; Postgres retest | squash `8c7d115` (fork PR #113) |
+| [DUCKLKD-39](https://github.com/paulcaron16k/target-ducklake/issues/39) Configurable data inlining, flushed at a threshold (with DUCKLKD-110) | squash `e804ba2` (fork PR #114) |
+| [DUCKLKD-23](https://github.com/paulcaron16k/target-ducklake/issues/23) Delete rows marked with _sdc_deleted_at (opt-in), as CDC taps report deletes | squash `f3e8de9` (fork PR #115) |
+| [DUCKLKD-41](https://github.com/paulcaron16k/target-ducklake/issues/41) per-stream load_method / write_mode / key_properties | squash `aef9711` (fork PR #116) |
+| [DUCKLKD-92](https://github.com/paulcaron16k/target-ducklake/issues/92) batch_size_rows honoured; max_batch_size deprecated | squash `fd59a61` (fork PR #117) |
+| [DUCKLKD-40](https://github.com/paulcaron16k/target-ducklake/issues/40) BATCH messages through the RECORD path (replaced by DUCKLKD-119: BATCH files loaded through DuckDB) | squash `71c351f` (fork PR #118) |
+| [DUCKLKD-43](https://github.com/paulcaron16k/target-ducklake/issues/43) type_source coercion | squash `f713460` (fork PR #120) |
+| [DUCKLKD-86](https://github.com/paulcaron16k/target-ducklake/issues/86) writeCompleted events over NATS | squash `e944821` (fork PR #121) |
+| [DUCKLKD-87](https://github.com/paulcaron16k/target-ducklake/issues/87) opt-in conform_column_names | squash `d2f0ede` (fork PR #122) |
+| [DUCKLKD-42](https://github.com/paulcaron16k/target-ducklake/issues/42) spec.json and plugin declaration | squash `27c1009` (fork PR #125) |
+| [DUCKLKD-44](https://github.com/paulcaron16k/target-ducklake/issues/44) same-table collisions | squash `c1c5a04` (fork PR #126) |
+| [DUCKLKD-90](https://github.com/paulcaron16k/target-ducklake/issues/90) Load provenance on DuckLake snapshots | squash `dd798ba` (fork PR #129) |
+| [DUCKLKD-127](https://github.com/paulcaron16k/target-ducklake/issues/127) Null-mapped streams leave their table alone | squash `d820a67` (fork PR #130) |
+| [DUCKLKD-82](https://github.com/paulcaron16k/target-ducklake/issues/82) SQLite busy-COMMIT wedge: detach, re-attach, retry | squash `455a5a5` (fork PR #132) |
+| [DUCKLKD-128](https://github.com/paulcaron16k/target-ducklake/issues/128) Quote and escape names and settings in SQL | squash `8979889` (fork PR #133) |
+| [DUCKLKD-123](https://github.com/paulcaron16k/target-ducklake/issues/123) One rule for JSON text in object and array properties | squash `da8e5a8` (fork PR #131) |
+| [DUCKLKD-124](https://github.com/paulcaron16k/target-ducklake/issues/124) Mid-run SCHEMA changes load | squash `95dbe67` (fork PR #134) |
+| [DUCKLKD-136](https://github.com/paulcaron16k/target-ducklake/issues/136) Overwrite keeps one row per key across batches | squash `e71bff6` (fork PR #138) |
+| [DUCKLKD-135](https://github.com/paulcaron16k/target-ducklake/issues/135) Case-only name differences resolve to one table | squash `04bf592` (fork PR #139) |
+| [DUCKLKD-137](https://github.com/paulcaron16k/target-ducklake/issues/137) String property into a non-VARCHAR column: load castable text, fail early otherwise | squash `de80672` (fork PR #141) |
+| [DUCKLKD-142](https://github.com/paulcaron16k/target-ducklake/issues/142) Numbers into a BOOLEAN column follow value_type_checking | squash `c96ff66` (fork PR #146) |
+| [DUCKLKD-143](https://github.com/paulcaron16k/target-ducklake/issues/143) A time of day into a DATE column follows value_type_checking | squash `c96ff66` (fork PR #146) |
+| [DUCKLKD-144](https://github.com/paulcaron16k/target-ducklake/issues/144) Dates into TIMESTAMPTZ load as midnight UTC | squash `c96ff66` (fork PR #146) |
+| [DUCKLKD-145](https://github.com/paulcaron16k/target-ducklake/issues/145) No-cast type pairs fail at the first batch with a value | squash `c96ff66` (fork PR #146) |
+| [DUCKLKD-148](https://github.com/paulcaron16k/target-ducklake/issues/148) Session time zone UTC | squash `3c31196` (fork PR #149) |
+| [DUCKLKD-119](https://github.com/paulcaron16k/target-ducklake/issues/119) DUCKLKD-119 BATCH via DuckDB | squash `3c02651` (fork PR #154) |
+| [DUCKLKD-157](https://github.com/paulcaron16k/target-ducklake/issues/157) DUCKLKD-157 RECORD via JSONL (phase 1) | squash `cf15b0f` (fork PR #158) |
+| [DUCKLKD-157](https://github.com/paulcaron16k/target-ducklake/issues/157) DUCKLKD-157 RECORD fast path (phase 2) | squash `d6f96d4` (fork PR #159) |
+| [DUCKLKD-184](https://github.com/paulcaron16k/target-ducklake/issues/184) DuckDB 2.0.1 upgrade | squash `b873e76` (fork PR #187) |
 
 ## Decision checkpoints
 

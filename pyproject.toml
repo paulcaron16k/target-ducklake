@@ -1,9 +1,14 @@
 [project]
 name = "target-ducklake"
-version = "0.0.2"
-description = "Singer target for ducklake, built with the Meltano Singer SDK."
+version = "0.1.0"
+description = "Singer target for DuckLake, built with the Meltano Singer SDK."
 readme = "README.md"
-authors = [{ name = "Steven Wang", email = "steven@definite.app" }]
+authors = [
+    { name = "Paul Caron", email = "paulcaron16k@yahoo.com" },
+    # Original author of definite-app/target-ducklake, this project's starting point (see NOTICE).
+    { name = "Steven Wang", email = "steven@definite.app" },
+]
+maintainers = [{ name = "Paul Caron", email = "paulcaron16k@yahoo.com" }]
 keywords = [
     "ELT",
     "ducklake",
@@ -17,7 +22,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
 ]
 license = "Apache-2.0"
-license-files = [ "LICENSE" ]
+license-files = [ "LICENSE", "NOTICE" ]
 requires-python = ">=3.11"
 dependencies = [
     "duckdb>=2.0.1,<2.1",
@@ -29,6 +34,11 @@ dependencies = [
     "sqlalchemy>=2.0.41",
     "universal-pathlib>=0.2.6",
 ]
+
+[project.urls]
+Homepage = "https://github.com/paulcaron16k/target-ducklake"
+Repository = "https://github.com/paulcaron16k/target-ducklake"
+Issues = "https://github.com/paulcaron16k/target-ducklake/issues"
 
 [project.optional-dependencies]
 s3 = [
