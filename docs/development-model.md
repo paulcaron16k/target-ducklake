@@ -25,7 +25,7 @@ The local clone has one remote, `origin`. `main` is the default branch (it was `
 
 Every story starts from the current `main`, so it is built and tested against what is deployed next, and returns as one squash commit through a pull request. Nothing stacks: a story that needs another story's code waits until that story is merged.
 
-1. Move the issue to In Progress and put it in the current sprint: `gh agile issue move <n> "In Progress"` and `gh agile set --issue <n> --field Sprint --value @current`.
+1. Move the issue to In Progress and put it in the current sprint: `gh agile issue move <n> "In Progress"` and `gh agile issue edit <n> --field Sprint --value @current`.
 2. Branch from the latest `main`: `git fetch origin && git worktree add -b story/DUCKLKD-<n>_<slug> <path> origin/main`. Use `bug/` instead of `story/` for a bug.
 3. Make the change with tests.
 4. Verify: the full test suite (`uv run pytest tests/`, with `TARGET_DUCKLAKE_TEST_POSTGRES` set to also run the Postgres catalog), ruff and mypy with no findings beyond `main`'s, `ruff format --check`, `uv run bin/render-admin-ui.py --check`.
