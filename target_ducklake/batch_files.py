@@ -97,6 +97,8 @@ _JSONL_ROW = "ordinality"
 _READ_JSON_HINTS = ("Try setting ", " If this error occurred during read_json")
 # DuckDB's name for a Parquet timestamp adjusted to UTC.
 _TIMESTAMPTZ = DuckDBScalar("TIMESTAMP WITH TIME ZONE")
+# DuckDB 2.0 reads a Parquet nanosecond timestamp with a time zone as this.
+_TIMESTAMPTZ_NS = DuckDBScalar("TIMESTAMPTZ_NS")
 # Arrow time zones whose wall time is UTC's.
 _UTC_ZONES = frozenset({"UTC", "Etc/UTC", "Z", "+00:00", "-00:00", "+0000"})
 # How many values a finding shows.
@@ -516,7 +518,9 @@ class _Files:
         ).fetchall()
         types = {name: parse_type(column_type) for name, column_type, *_ in described}
         wide: list[str] = []
-        if _holds(types.values(), {"BLOB", "DOUBLE", _TIMESTAMPTZ.name}):
+        if _holds(
+            types.values(), {"BLOB", "DOUBLE", _TIMESTAMPTZ.name, _TIMESTAMPTZ_NS.name}
+        ):
             with fs.open(path, "rb") as file:
                 arrow = pq.read_schema(file)
             wide = _wide_decimals(url, arrow)
@@ -776,17 +780,18 @@ def _with_arrow_types(tree: DuckDBTypeTree, arrow: pa.DataType) -> DuckDBTypeTre
     """The type with what only the Arrow schema says marked, at any depth.
 
     A BLOB the Arrow schema says is a ``uuid`` is ``UUID_BYTES``; a
-    TIMESTAMPTZ in a time zone other than UTC is ``zoned_timestamp``.
+    TIMESTAMPTZ (or TIMESTAMPTZ_NS) in a time zone other than UTC is
+    ``zoned_timestamp``.
     """
     if isinstance(arrow, pa.BaseExtensionType) and arrow.extension_name == "arrow.uuid":
         return UUID_BYTES if tree == DuckDBScalar("BLOB") else tree
     if (
-        tree == _TIMESTAMPTZ
+        tree in (_TIMESTAMPTZ, _TIMESTAMPTZ_NS)
         and pa.types.is_timestamp(arrow)
         and arrow.tz is not None
         and arrow.tz not in _UTC_ZONES
     ):
-        return zoned_timestamp(arrow.tz)
+        return zoned_timestamp(arrow.tz, nanoseconds=tree == _TIMESTAMPTZ_NS)
     if isinstance(tree, DuckDBStruct) and pa.types.is_struct(arrow):
         fields = {field.name: field.type for field in arrow}
         return DuckDBStruct(

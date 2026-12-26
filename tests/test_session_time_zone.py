@@ -1,16 +1,16 @@
 """The target's DuckDB session is in UTC, whatever the machine's zone (DUCKLKD-148).
 
-DuckDB gives a new database the process's time zone, read once when DuckDB is
-loaded, and reads a date-time without an offset in it wherever a TIMESTAMPTZ
-takes one: an INSERT, a merge's key match, a date cast to TIMESTAMPTZ.
-``TZ`` set in this test process can't change that, so the target runs in a
-child process (``tests/zoned_run.py``) with ``TZ`` set to a zone other than
-UTC: one west of it, and one with a half-hour offset.
+DuckDB gives a new database the process's time zone, and reads a date-time
+without an offset in it wherever a TIMESTAMPTZ takes one: an INSERT, a
+merge's key match, a date cast to TIMESTAMPTZ. The target runs in a child
+process (``tests/zoned_run.py``) with ``TZ`` set to a zone other than UTC
+(one west of it, and one with a half-hour offset), so the test process's own
+zone is left alone.
 
 Each scenario below loads its own catalog. All of them run in one child per
 zone and catalog (the ``loaded`` fixture), which checks that the child's
 DuckDB default is that zone and the target's session is UTC after a
-reconnect and after the catalog is attached again. Each test checks its own
+reconnect. Each test checks its own
 scenario: that its runs didn't fail and their sessions were in UTC. It then
 reads the tables here, in UTC.
 """
@@ -21,7 +21,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -67,7 +67,7 @@ def _zoned(zone: str, runs: list[dict]) -> list[dict]:
     assert child.returncode == 0, child.stderr[-3000:]
     report = json.loads(child.stdout.strip().splitlines()[-1])
     assert report["default_zone"] == zone
-    assert report["reconnected"] == {"zones": ["UTC", "UTC"], "attached": True}
+    assert report["reconnected"] == {"zones": ["UTC"], "attached": True}
     return report["runs"]
 
 
@@ -390,12 +390,16 @@ def loaded(
             lake.drop()
 
 
-def test_tz_sets_duckdbs_default_zone_only_in_a_new_process():
-    """Why the tests run the target in a child process."""
+def test_a_new_database_takes_the_zone_tz_names_when_created():
+    """Why the session is pinned to UTC, and the tests set TZ in a child process.
+
+    DuckDB 1.5 read the zone once, when it was loaded; DuckDB 2.0 reads it
+    for each new database, so a zone set later in a process applies too.
+    """
     script = (
         "import os, time, duckdb\n"
-        "zone = lambda: duckdb.connect().sql(\"SELECT current_setting('TimeZone')\")"
-        ".fetchone()[0]\n"
+        "query = \"SELECT current_setting('TimeZone')\"\n"
+        "zone = lambda: duckdb.connect().execute(query).fetchone()[0]\n"
         "first = zone()\n"
         "os.environ['TZ'] = 'Asia/Tokyo'\n"
         "time.tzset()\n"
@@ -408,7 +412,7 @@ def test_tz_sets_duckdbs_default_zone_only_in_a_new_process():
         env={**os.environ, "TZ": "Asia/Kolkata"},
         check=True,
     )
-    assert child.stdout.split() == ["Asia/Kolkata", "Asia/Kolkata"]
+    assert child.stdout.split() == ["Asia/Kolkata", "Asia/Tokyo"]
 
 
 def test_a_failing_run_is_reported_and_the_next_one_runs(tmp_path: Path):
@@ -479,8 +483,8 @@ class TestDateTimesWithoutAnOffsetAreUTC:
         (deleted_at,) = loaded.lake(f"soft-delete-{date_time_type}").query(
             "SELECT _sdc_deleted_at::VARCHAR FROM lake.s.orders WHERE id = 1"
         )[0]
-        utc = datetime.fromisoformat(deleted_at).replace(tzinfo=timezone.utc)
-        assert abs(datetime.now(timezone.utc) - utc) < timedelta(minutes=10)
+        utc = datetime.fromisoformat(deleted_at).replace(tzinfo=UTC)
+        assert abs(datetime.now(UTC) - utc) < timedelta(minutes=10)
 
 
 class TestDatesAndInstantsAcrossTypes:

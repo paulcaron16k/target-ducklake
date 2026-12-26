@@ -713,9 +713,7 @@ class Targetducklake(SQLTarget):
         if "parallel_draining" in config and isinstance(
             config["parallel_draining"], str
         ):
-            config["parallel_draining"] = (
-                config["parallel_draining"].lower() == "true"
-            )
+            config["parallel_draining"] = config["parallel_draining"].lower() == "true"
         if "auto_cast_timestamps" in config and isinstance(
             config["auto_cast_timestamps"], str
         ):
@@ -748,12 +746,12 @@ class Targetducklake(SQLTarget):
             title="Catalog Type",
             description="Type of catalog database: postgres, sqlite, mysql, or duckdb",
         ),
-            th.Property(
-                "meta_schema",
-                th.StringType(nullable=True),
-                title="Meta Schema",
-                description="Schema name in the catalog database to use for DuckLake metadata tables",
-            ),
+        th.Property(
+            "meta_schema",
+            th.StringType(nullable=True),
+            title="Meta Schema",
+            description="Schema name in the catalog database to use for DuckLake metadata tables",
+        ),
         th.Property(
             "data_path",
             th.StringType(nullable=False),
@@ -1158,10 +1156,11 @@ class Targetducklake(SQLTarget):
                 "An insert of at most this many rows is stored in the catalog "
                 "(DuckLake data inlining) instead of a new Parquet file, so small "
                 "incremental runs don't create many tiny files. 0 (default) turns "
-                "inlining off. Kept off for a table with a STRUCT or LIST column, "
-                "which DuckLake 1.5.2 can't always read back inlined. Set on each "
-                "table as a DuckLake option. Can be set per stream in "
-                "stream_defaults and stream_overrides."
+                "inlining off. Kept off for a table with a column DuckLake can't "
+                "read back inlined: a list of JSON on a Postgres catalog, any "
+                "STRUCT, list or MAP on a MySQL one. Set on each table as a "
+                "DuckLake option. Can be set per stream in stream_defaults and "
+                "stream_overrides."
             ),
         ),
         th.Property(

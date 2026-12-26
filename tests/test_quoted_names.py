@@ -355,6 +355,7 @@ class TestSql:
         assert connector._build_attach_statement() == (  # noqa: SLF001
             "ATTACH 'ducklake:postgres:dbname=lake' AS ducklake_catalog "
             "(DATA_PATH '/data/it''s/', DATA_INLINING_ROW_LIMIT 0, "
+            "METADATA_CATALOG '__ducklake_metadata_ducklake_catalog', "
             "META_SCHEMA 'it''s');"
         )
 
@@ -375,7 +376,8 @@ class TestSql:
         statement = connector._build_attach_statement()  # noqa: SLF001
         assert statement == (
             "ATTACH 'ducklake:postgres:host=h user=u password=''my pw'' dbname=d' "
-            "AS ducklake_catalog (DATA_PATH '/data/', DATA_INLINING_ROW_LIMIT 0);"
+            "AS ducklake_catalog (DATA_PATH '/data/', DATA_INLINING_ROW_LIMIT 0, "
+            "METADATA_CATALOG '__ducklake_metadata_ducklake_catalog');"
         )
         location = statement.removeprefix("ATTACH ").split(" AS ")[0]
         assert duckdb.connect().execute(f"SELECT {location}").fetchone() == (

@@ -13,7 +13,7 @@ import sys
 import threading
 import uuid
 import warnings
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -482,7 +482,7 @@ class TestFlattenModule:
         """Dates and datetimes inside a JSON value become ISO text."""
         value = {
             "d": date(2020, 1, 2),
-            "t": datetime(2020, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+            "t": datetime(2020, 1, 2, 3, 4, 5, tzinfo=UTC),
         }
         assert dump_json_value(value) == (
             '{"d": "2020-01-02", "t": "2020-01-02T03:04:05+00:00"}'
@@ -588,7 +588,7 @@ class TestUntypedAndChoiceProperties:
         """Any value in an untyped property is kept as JSON text."""
         schema = {"type": "object", "properties": {"c": {"$ref": "#/d"}}}
         flat = flatten_schema(schema)
-        at = datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc)
+        at = datetime(2024, 1, 1, 10, 0, tzinfo=UTC)
         values = [5, "abc", {"a": 1}, [1, 2], 1.5, True, None, Decimal("2.5"), at]
         path = tmp_path / "batch.parquet"
         pq.write_table(_staged_table([{"c": v} for v in values], flat), path)
@@ -1978,7 +1978,7 @@ class TestTemporalMergeKeys:
                 for value in (
                     datetime(2024, 1, 1, 10, 0, 0),  # noqa: DTZ001
                     datetime(2024, 1, 1, 10, 0, 0, 500000),  # noqa: DTZ001
-                    datetime(2024, 1, 1, 10, tzinfo=timezone.utc),
+                    datetime(2024, 1, 1, 10, tzinfo=UTC),
                 )
             ),
             ("date", "timestamptz", "DATE", date(2024, 1, 1)),
@@ -2423,7 +2423,7 @@ class TestSqlDatatypeHints:
             "small_f": Decimal("1.5"),
             "tiny_d": Decimal("1.5E-12"),
             "amount": "1234.5678",
-            "at": datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc),
+            "at": datetime(2024, 1, 1, 10, 0, tzinfo=UTC),
             "uid": "6f1c2a3e-1b2c-4d5e-8f90-123456789abc",
             "doc": '{"a": 1}',
         }
@@ -2488,7 +2488,7 @@ class TestSqlDatatypeHints:
         con.execute("ATTACH ':memory:' AS ducklake_catalog")
         con.execute("CREATE SCHEMA ducklake_catalog.s")
         con.execute('CREATE TABLE ducklake_catalog.s.t ("at" TIMESTAMPTZ, v VARCHAR)')
-        value = datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc)
+        value = datetime(2024, 1, 1, 10, 0, tzinfo=UTC)
 
         with patch.object(connector, "execute", side_effect=con.execute):
             for version in ("first", "second"):
@@ -2604,7 +2604,7 @@ class TestMergeKeyTableTypes:
                     "format": "date-time",
                     "x-sql-datatype": "timestamptz",
                 },
-                datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc),
+                datetime(2024, 1, 1, 10, 0, tzinfo=UTC),
             ),
         ],
         ids=[
@@ -2752,7 +2752,7 @@ class TestMergeKeyTableTypes:
             "format": "date-time",
             "x-sql-datatype": "timestamptz",
         }
-        value = datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc)
+        value = datetime(2024, 1, 1, 10, 0, tzinfo=UTC)
         rows = self._load_twice(con, tmp_path, key_prop, value, ["k"])
         assert rows == [("a", "second")]
 
@@ -3060,7 +3060,9 @@ class TestValueTypeChecking:
         """A rounded value is the one DuckDB's cast of the decimal would store."""
         staged = _staged_table([{"n": Decimal(v)} for v in values], [("n", sql_type)])
         cast = [
-            duckdb.sql(f"SELECT CAST({v}::DECIMAL(38, 9) AS {sql_type})").fetchone()[0]
+            duckdb.execute(
+                f"SELECT CAST({v}::DECIMAL(38, 9) AS {sql_type})"
+            ).fetchone()[0]
             for v in values
         ]
         assert staged.column("n").to_pylist() == cast
@@ -3382,7 +3384,7 @@ class TestTimezoneOffsets:
         row = con.execute(
             'SELECT "at"::VARCHAR, epoch(at_tz) FROM ducklake_catalog.s.t'
         ).fetchone()
-        utc = value.astimezone(timezone.utc).replace(tzinfo=None)
+        utc = value.astimezone(UTC).replace(tzinfo=None)
         expected_wall_clock = utc if convert == "convert-to-utc" else value
         assert row == (
             expected_wall_clock.strftime("%Y-%m-%d %H:%M:%S"),
@@ -3404,7 +3406,7 @@ class TestTimezoneOffsets:
                 ),
             ),
             (
-                datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc),
+                datetime(2024, 1, 1, 10, 0, tzinfo=UTC),
                 (
                     "2024-01-01 10:00:00",
                     "2024-01-01 10:00:00",
@@ -3452,7 +3454,7 @@ class TestTimezoneOffsets:
         assert row == (stored, instant)
 
     MIXED: ClassVar[dict[str, datetime]] = {
-        "utc": datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc),
+        "utc": datetime(2024, 1, 1, 10, 0, tzinfo=UTC),
         "paris": datetime(2024, 1, 1, 10, 0, tzinfo=ZoneInfo("Europe/Paris")),
         "new_york": datetime(2024, 7, 1, 10, 0, tzinfo=ZoneInfo("America/New_York")),
         "naive": datetime(2024, 1, 1, 10, 0),  # noqa: DTZ001
@@ -3502,7 +3504,7 @@ class TestTimezoneOffsets:
         expected = {}
         for k in ids:
             value = self.MIXED[k]
-            instant = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            instant = value if value.tzinfo else value.replace(tzinfo=UTC)
             expected[k] = (value.strftime("%Y-%m-%d 10:00:00"), instant.timestamp())
         assert rows == expected
 
@@ -3520,8 +3522,8 @@ class TestTimezoneOffsets:
         rows = self._load_mixed(tmp_path, ids, convert_tz_to_utc=True)
         for k in ids:
             value = self.MIXED[k]
-            wall_clock = value.astimezone(timezone.utc) if value.tzinfo else value
-            instant = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            wall_clock = value.astimezone(UTC) if value.tzinfo else value
+            instant = value if value.tzinfo else value.replace(tzinfo=UTC)
             assert rows[k] == (
                 wall_clock.strftime("%Y-%m-%d %H:%M:%S"),
                 instant.timestamp(),
@@ -3538,7 +3540,7 @@ class TestTimezoneOffsets:
         """
         values = {
             "fixed": datetime(2024, 1, 1, 10, 0, tzinfo=timezone(timedelta(hours=2))),
-            "utc": datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc),
+            "utc": datetime(2024, 1, 1, 10, 0, tzinfo=UTC),
             "paris": datetime(2024, 1, 1, 10, 0, tzinfo=ZoneInfo("Europe/Paris")),
             "naive": datetime(2024, 1, 1, 10, 0),  # noqa: DTZ001
         }
@@ -3639,7 +3641,7 @@ class TestTimezoneOffsets:
             "INSERT INTO ducklake_catalog.s.t VALUES "
             "('a', '2024-01-01 10:00:00.000000Z', '2024-01-01 10:00:00.000000Z')"
         )
-        value = datetime(2024, 1, 1, 10, 0, tzinfo=timezone.utc)
+        value = datetime(2024, 1, 1, 10, 0, tzinfo=UTC)
         self._load_into(
             con,
             tmp_path,
@@ -3675,9 +3677,7 @@ class TestDateTimeType:
     """
 
     DATE_TIME: ClassVar[dict] = {"type": "string", "format": "date-time"}
-    NOON_UTC: ClassVar[float] = datetime(
-        2024, 1, 1, 12, tzinfo=timezone.utc
-    ).timestamp()
+    NOON_UTC: ClassVar[float] = datetime(2024, 1, 1, 12, tzinfo=UTC).timestamp()
 
     @staticmethod
     def _config(**extra: object) -> dict:
@@ -3991,7 +3991,7 @@ class TestDateTimeType:
             "SELECT epoch(_sdc_deleted_at) FROM ducklake_catalog.s.t"
         ).fetchone()[0]
         five_minutes = timedelta(minutes=5).total_seconds()
-        assert abs(datetime.now(timezone.utc).timestamp() - deleted_at) < five_minutes
+        assert abs(datetime.now(UTC).timestamp() - deleted_at) < five_minutes
 
     def test_activate_version_marks_a_timestamptz_deleted_at_with_now(
         self, tmp_path: Path
@@ -4015,7 +4015,7 @@ class TestDateTimeType:
             "SELECT epoch(_sdc_deleted_at) FROM ducklake_catalog.s.t WHERE id = 'old'"
         ).fetchone()[0]
         five_minutes = timedelta(minutes=5).total_seconds()
-        assert abs(datetime.now(timezone.utc).timestamp() - deleted_at) < five_minutes
+        assert abs(datetime.now(UTC).timestamp() - deleted_at) < five_minutes
 
 
 class TestBase64Binary:
@@ -5200,7 +5200,7 @@ class TestActivateVersion:
         ]
         deleted_at = self._rows(tmp_path, "id, epoch(_sdc_deleted_at)")[1][1]
         five_minutes = timedelta(minutes=5).total_seconds()
-        assert abs(datetime.now(timezone.utc).timestamp() - deleted_at) < five_minutes
+        assert abs(datetime.now(UTC).timestamp() - deleted_at) < five_minutes
         self._run(tmp_path, self._sync(3, {1: "a3", 2: "b3", 3: "c3"}))
         assert self._rows(tmp_path, columns) == [
             (1, "a3", 3, False),
@@ -5501,7 +5501,8 @@ class TestTableLayout:
         con = duckdb.connect()
         con.execute(
             f"ATTACH 'ducklake:sqlite:{tmp_path / 'catalog.sqlite'}' "
-            f"AS ducklake_catalog (DATA_PATH '{tmp_path / 'data'}/')"
+            f"AS ducklake_catalog (DATA_PATH '{tmp_path / 'data'}/', "
+            "METADATA_CATALOG '__ducklake_metadata_ducklake_catalog')"
         )
         return con
 

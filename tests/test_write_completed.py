@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -110,7 +110,7 @@ class TestPayload:
 
     def test_one_event_for_a_merged_table(self, lake: Lake, published: list[dict]):
         """Identity, counts and the catalog's snapshot, in the contract's shape."""
-        before = datetime.now(timezone.utc)
+        before = datetime.now(UTC)
         _run(lake, {"orders": [{"id": 1}, {"id": 2}, {"id": 2}]}, keys=["id"])
         (event,) = published
         data = event["data"]
@@ -138,7 +138,7 @@ class TestPayload:
         assert data["bytes_added"] == files_bytes
         started = datetime.fromisoformat(data["started_at"])
         completed = datetime.fromisoformat(data["completed_at"])
-        assert before <= started <= completed <= datetime.now(timezone.utc)
+        assert before <= started <= completed <= datetime.now(UTC)
         assert "catalog_uri" not in data
         assert "partitions_changed" not in data
 
@@ -584,8 +584,8 @@ class TestAccountingNeverFailsTheRun:
             "t",
             rows=1,
             load_method="append",
-            started_at=datetime.now(timezone.utc),
-            completed_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
+            completed_at=datetime.now(UTC),
         )
         assert loader.write_completed_events() == []
         assert "could not connect" in warnings.text
@@ -615,8 +615,8 @@ class TestAccountingNeverFailsTheRun:
             "t",
             rows=1,
             load_method="append",
-            started_at=datetime.now(timezone.utc),
-            completed_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
+            completed_at=datetime.now(UTC),
         )
         assert loader.write_completed_events() == []
         assert "403 for key *** with secret ***" in warnings.text
@@ -1123,8 +1123,8 @@ class TestLedger:
     def test_record_merges_commits(self):
         """Commits to one table add up into one entry."""
         ledger = WriteLedger()
-        early = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        late = datetime(2026, 1, 2, tzinfo=timezone.utc)
+        early = datetime(2026, 1, 1, tzinfo=UTC)
+        late = datetime(2026, 1, 2, tzinfo=UTC)
         ledger.record(
             "s",
             "t",
@@ -1161,7 +1161,7 @@ class TestLedger:
     def test_unknown_rows_stay_unknown(self):
         """One batch that couldn't be counted leaves the table's rows unknown."""
         ledger = WriteLedger()
-        moment = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        moment = datetime(2026, 1, 1, tzinfo=UTC)
         for rows in (2, None, 3):
             ledger.record(
                 "s",

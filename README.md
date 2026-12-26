@@ -340,7 +340,7 @@ DuckLake can store a small insert's rows in the catalog database instead of a ne
 - **`data_inlining_row_limit: N`** turns it on: each insert of at most N rows (one batch of a stream) is inlined. It is set on the table as a DuckLake option (`set_option('data_inlining_row_limit', N, table_name => ...)`), kept in the catalog, so other writers of the table inline too. The target writes the table option only when the limit that applies to the table differs (a table option wins over a schema one, which wins over a global one). So a table already following a schema or global option of N gets no table option of its own.
 - **Flushing:** a stream ends by writing its table's inlined rows to one Parquet file (`ducklake_flush_inlined_data`) once they reach `inlined_data_flush_rows` (10000 by default), so they don't pile up in the catalog. `0` never flushes, leaving it to maintenance.
 - **Turning it off** (back to `0`) sets the table's option to 0, then flushes what it has inlined. If that flush fails, the option goes back and the run fails, so the next run tries again.
-- **Kept off for a table with a STRUCT or LIST column**, with a warning naming the table. DuckLake 1.5.2 can't read back inlined rows holding a TIMESTAMP, TIMESTAMPTZ, INTERVAL or UUID inside a STRUCT, or a JSON list (DUCKLKD-110): the read fails on SQLite and invalidates the database on Postgres. A nested column added later turns inlining off for the table, flushing first. A test pins the upstream bug, so an upgrade that fixes it shows.
+- **Kept off, on a Postgres catalog, for a table with a list of JSON** anywhere in a column (`JSON[]`, `JSON[][]`, `STRUCT(a JSON[])`, `MAP(VARCHAR, JSON[])`), with a warning naming the table and its columns: DuckLake 2.0 can't read such inlined rows back from Postgres (DUCKLKD-110). The table's existing columns count too. Such a column added later turns inlining off for the table, flushing first. Other STRUCT, list and MAP columns are inlined on SQLite and Postgres; DuckLake 1.5.2 couldn't read back several of them. A MySQL catalog, not checked on DuckDB 2.0, keeps 1.5.2's rule: inlining stays off for a table with any STRUCT, list or MAP column. A test pins the upstream bug, so an upgrade that fixes it shows.
 
 ### Column types
 
@@ -565,9 +565,18 @@ Each batch of an append or merge is a commit of its own; an overwrite's batches 
 
 ### SQLite catalogs and other processes
 
-SQLite allows one writer at a time, so the target drains a SQLite catalog's sinks one at a time (see `parallel_draining`). Another process can still hold the catalog file: a reader with an open transaction keeps a commit from finishing. DuckDB waits for it up to SQLite's busy timeout (5 s), then the commit fails with `database is locked`. DuckDB 1.5's sqlite extension then keeps the failed transaction open, and the catalog attachment stays locked for every later query, whatever the other process does (DUCKLKD-82).
+SQLite allows one writer at a time, so the target drains a SQLite catalog's sinks one at a time (see `parallel_draining`). Another process can still hold the catalog file: a reader with an open transaction keeps a commit from finishing. DuckDB waits for it up to SQLite's busy timeout (5 s), then the commit fails with `database is locked`, which DuckLake doesn't retry.
 
-So when a query on a SQLite catalog fails with `database is locked`, the target detaches the catalog at once, which rolls the failed transaction back and releases the lock, and attaches it again before retrying (3 attempts, 2 s then 4 s apart, as for connection errors). The retry loads the batch once: nothing of the failed commit was written to the catalog, and DuckLake removed its data files. If the catalog is still locked at the last attempt, the run fails with an error naming the catalog file. Postgres, MySQL and DuckDB catalogs are unaffected.
+So when a query on a SQLite catalog fails with `database is locked`, the target retries it (3 attempts, 2 s then 4 s apart, as for connection errors). The retry loads the batch once: DuckDB rolls the failed commit back, nothing of it was written to the catalog, and DuckLake removed its data files. If the catalog is still locked at the last attempt, the run fails with an error naming the catalog file. Postgres, MySQL and DuckDB catalogs are unaffected. (DuckDB 1.5 kept the failed transaction open, locking the catalog until it was detached, which the target did before each retry: DUCKLKD-82.)
+
+### DuckDB 2.0 and DuckLake catalog versions
+
+The target runs on DuckDB 2.0 (`duckdb>=2.0.1,<2.1`), which needs Python 3.11 or later. DuckLake 2.0 writes catalog spec 1.1; DuckDB 1.5 reads only spec 1.0, and refuses a 1.1 catalog ("catalog version mismatch").
+
+- **An existing lake stays at spec 1.0.** The target attaches it without migrating it, and loads it as before, so readers still on DuckDB 1.5 keep working. Migrating it (an ATTACH with `AUTOMATIC_MIGRATION`) is one-way: no DuckDB 1.5 client can read it afterwards.
+- **A new lake is created at spec 1.1.** Upgrade every reader and writer of a lake (other targets, dbt, BI tools, `duckdb` shells) to DuckDB 2.0 before the target creates it.
+- **Back up the catalog database** before the first run on DuckDB 2.0, and before any migration.
+- Since DuckDB 2.0, DuckLake attaches its metadata database hidden. The target names it (`METADATA_CATALOG '__ducklake_metadata_<catalog>'`), as 1.5 did by default, so its own catalog queries and yours keep working.
 
 ### Ducklake Schema Migration From 0.1 to 0.2
 Solution to this issue: https://github.com/duckdb/ducklake/issues/240
