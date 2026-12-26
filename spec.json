@@ -1,5 +1,5 @@
 {
-  "documentationUrl": "https://github.com/paulcaron16k/target-ducklake-definite#readme",
+  "documentationUrl": "https://github.com/paulcaron16k/target-ducklake#readme",
   "supportsDbt": true,
   "supportedDestinationSyncModes": [
     "append",

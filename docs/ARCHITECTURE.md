@@ -140,11 +140,9 @@ The target deploys as a stateless batch job, one process per tap→target run, n
 | State | Meltano system DB or orchestrator state backend | — | Singer STATE bookmarks, not stored by the target |
 | Secrets | Secret manager injected as env vars (`TARGET_DUCKLAKE_CATALOG_URL`, …) | `.env` with `--config=ENV` | `catalog_url` and `secret_key` are flagged secret |
 
-Credentials. Storage access uses only HMAC/access keys (`public_key` + `secret_key`, plus `region` for S3). When both keys are omitted, `main` creates no DuckDB secret, so storage is accessed anonymously, which only works for public buckets. IAM roles, GKE Workload Identity and Azure managed identity are not supported. Only the `definite` branch adds a GCS credential chain. Closing this gap means adding `PROVIDER credential_chain` secrets (gap A2 in the gap list). Readers need read access to the bucket and a read-only role on the catalog database; writers need read-write on both.
+Credentials. Storage access uses only HMAC/access keys (`public_key` + `secret_key`, plus `region` for S3). When both keys are omitted, the target creates no DuckDB secret, so storage is accessed anonymously, which only works for public buckets. IAM roles, GKE Workload Identity and Azure managed identity are not supported. The Definite target's `definite` branch had a GCS credential chain, which this project never carried. Closing this gap means adding `PROVIDER credential_chain` secrets (gap A2 in the gap list). Readers need read access to the bucket and a read-only role on the catalog database; writers need read-write on both.
 
 Environments. Separate dev, staging and prod by catalog database (or `meta_schema`) plus bucket prefix. Two environments must never share a catalog while pointing at different `data_path`s.
-
-A `definite` branch adds a Definite-only GCS credential path and a `meta_role` option. Everything else in this document applies to both branches.
 
 ## Consumption alternatives
 

@@ -1,0 +1,10 @@
+target-ducklake
+Copyright 2026 Paul Caron
+
+This product is derived from target-ducklake by Definite
+(https://github.com/definite-app/target-ducklake), originally written by
+Steven Wang, Copyright 2025 Steven Wang, licensed under the Apache License,
+Version 2.0. That project was the starting point for this one; its history
+is kept in this repository's git history.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).

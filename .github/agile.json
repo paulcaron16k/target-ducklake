@@ -25,14 +25,14 @@
   "keys": [
     {
       "key": "DUCKLKD",
-      "name": "Target DuckLake (Definite fork)",
-      "repo": "paulcaron16k/target-ducklake-definite"
+      "name": "Target DuckLake",
+      "repo": "paulcaron16k/target-ducklake"
     }
   ],
   "project": {
     "issue_title_prefix": "key",
     "key": "DUCKLKD",
-    "name": "Target DuckLake (Definite fork)",
+    "name": "Target DuckLake",
     "number": 34,
     "owner": "paulcaron16k"
   },

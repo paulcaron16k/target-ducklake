@@ -198,7 +198,7 @@ def test_config_schema_has_the_sdk_settings_before_any_target_is_built():
 def test_spec_envelope(spec: Json):
     """The ConnectorSpecification fields the admin UI reads; a draft-07 form."""
     assert spec["documentationUrl"].startswith(
-        "https://github.com/paulcaron16k/target-ducklake-definite"
+        "https://github.com/paulcaron16k/target-ducklake"
     )
     # Kept equal to target-iceberg's, for the same options in the admin UI.
     assert spec["supportsDbt"] is True
@@ -432,7 +432,7 @@ def test_declaration_installs_a_tagged_release_with_the_nats_extra(declaration: 
     pip_url = declaration["pip_url"]
 
     assert pip_url.startswith("target-ducklake[nats]@git+https://github.com/")
-    assert "paulcaron16k/target-ducklake-definite.git@<tag>" in pip_url
+    assert "paulcaron16k/target-ducklake.git@<tag>" in pip_url
     assert " " not in pip_url, "Meltano splits pip_url on spaces"
 
 

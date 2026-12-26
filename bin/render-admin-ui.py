@@ -41,7 +41,7 @@ _CARRIED = ("capabilities", "settings", "settings_group_validation")
 # fill in: a branch would move under them.
 PIP_URL = (
     "target-ducklake[nats]@"
-    "git+https://github.com/paulcaron16k/target-ducklake-definite.git@<tag>"
+    "git+https://github.com/paulcaron16k/target-ducklake.git@<tag>"
 )
 
 _HEADER = """\

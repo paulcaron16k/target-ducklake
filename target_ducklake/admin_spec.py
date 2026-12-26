@@ -18,7 +18,7 @@ from target_ducklake.layout import LOAD_METHODS
 from target_ducklake.sinks import BATCH_SIZE_DEFAULT
 from target_ducklake.target import Targetducklake
 
-DOCUMENTATION_URL = "https://github.com/paulcaron16k/target-ducklake-definite#readme"
+DOCUMENTATION_URL = "https://github.com/paulcaron16k/target-ducklake#readme"
 
 # The settings the form offers, in form order. Connection first, then where
 # and how rows land.
